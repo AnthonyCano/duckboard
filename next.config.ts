@@ -1,9 +1,7 @@
 import type { NextConfig } from "next";
 
+// ponytail: cacheComponents off — every page is per-user (Access identity), so there is nothing to prerender.
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
   turbopack: {
     rules: {
       "*.css": {

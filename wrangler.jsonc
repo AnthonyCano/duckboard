@@ -2,6 +2,9 @@
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"main": ".open-next/worker.js",
 	"name": "duckboard",
+	// Only the Access-protected workers.dev URL serves the app; no unprotected per-version preview URLs.
+	"workers_dev": true,
+	"preview_urls": false,
 	"compatibility_date": "2026-12-10",
 	"compatibility_flags": [
 		"nodejs_compat",
@@ -19,9 +22,19 @@
 			"service": "duckboard"
 		}
 	],
-	"images": {
-		// Enable image optimization
-		// see https://opennext.js.org/cloudflare/howtos/image
-		"binding": "IMAGES"
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "duckboard",
+			// Replace with the id printed by `npx wrangler d1 create duckboard`
+			"database_id": "00000000-0000-0000-0000-000000000000",
+			"migrations_dir": "migrations"
+		}
+	],
+	"vars": {
+		// From Cloudflare Zero Trust: your team name (<team>.cloudflareaccess.com) and the app's AUD tag.
+		// The app refuses every request until both are set.
+		"ACCESS_TEAM": "",
+		"ACCESS_AUD": ""
 	}
 }
