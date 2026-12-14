@@ -31,6 +31,13 @@
 			"migrations_dir": "migrations"
 		}
 	],
+	"kv_namespaces": [
+		{
+			// SOW uploads. Replace with the id printed by `npx wrangler kv namespace create FILES`
+			"binding": "FILES",
+			"id": "00000000000000000000000000000000"
+		}
+	],
 	"vars": {
 		// From Cloudflare Zero Trust: your team name (<team>.cloudflareaccess.com) and the app's AUD tag.
 		// The app refuses every request until both are set.

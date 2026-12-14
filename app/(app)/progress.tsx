@@ -1,14 +1,15 @@
-import { all, shortName, type Stats } from "@/lib/db";
+import { all, type Stats } from "@/lib/db";
+import { Avatar } from "./avatar";
 
 export function Progress({ total, done, overdue }: Stats) {
   const pct = total ? Math.round((done / total) * 100) : 0;
   return (
-    <div className="text-xs">
-      <div className="h-2 overflow-hidden rounded bg-card" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-        <div className="h-full bg-emerald-500" style={{ width: `${pct}%` }} />
+    <div className="flex flex-col gap-1.5 text-xs">
+      <div className="h-1.5 overflow-hidden rounded-full bg-[#eef0f3]" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+        <div className="h-full rounded-full bg-[#1f7a55]" style={{ width: `${pct}%` }} />
       </div>
-      <div className="mt-1 text-muted">
-        {done}/{total} done ({pct}%){overdue > 0 && <span className="text-red-500"> · {overdue} overdue</span>}
+      <div className="text-muted">
+        {done} of {total} done{overdue > 0 && <span className="font-semibold text-danger"> · {overdue} overdue</span>}
       </div>
     </div>
   );
@@ -16,8 +17,8 @@ export function Progress({ total, done, overdue }: Stats) {
 
 // Who on the team has what: the lead's delegation view.
 export async function Breakdown({ projectId }: { projectId: number }) {
-  const rows = await all<{ id: number; email: string; todo: number; doing: number; review: number; done: number; overdue: number }>(
-    `SELECT u.id, u.email,
+  const rows = await all<{ id: number; email: string; name: string | null; todo: number; doing: number; review: number; done: number; overdue: number }>(
+    `SELECT u.id, u.email, u.name,
        COUNT(CASE WHEN t.status = 'todo' THEN 1 END) AS todo,
        COUNT(CASE WHEN t.status = 'doing' THEN 1 END) AS doing,
        COUNT(CASE WHEN t.status = 'review' THEN 1 END) AS review,
@@ -26,7 +27,7 @@ export async function Breakdown({ projectId }: { projectId: number }) {
      FROM project_members m JOIN users u ON u.id = m.user_id
      LEFT JOIN tasks t ON t.assignee_id = u.id AND t.project_id = m.project_id
      WHERE m.project_id = ?
-     GROUP BY u.id ORDER BY u.email`,
+     GROUP BY u.id ORDER BY u.name COLLATE NOCASE`,
     projectId,
   );
   return (
@@ -35,8 +36,8 @@ export async function Breakdown({ projectId }: { projectId: number }) {
       <tbody>
         {rows.map((r) => (
           <tr key={r.id}>
-            <td>{shortName(r.email)}</td><td>{r.todo}</td><td>{r.doing}</td><td>{r.review}</td><td>{r.done}</td>
-            <td className={r.overdue ? "text-red-500" : ""}>{r.overdue}</td>
+            <td><span className="flex items-center gap-2"><Avatar person={r} size={24} />{r.name ?? r.email}</span></td><td>{r.todo}</td><td>{r.doing}</td><td>{r.review}</td><td>{r.done}</td>
+            <td className={r.overdue ? "font-semibold text-danger" : ""}>{r.overdue}</td>
           </tr>
         ))}
       </tbody>
