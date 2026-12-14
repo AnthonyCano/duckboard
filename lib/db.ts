@@ -1,11 +1,14 @@
 import "server-only";
 import { cache } from "react";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
-export type User = { id: number; email: string; name: string; is_exec: number };
+export type Role = "member" | "exec";
+export type Space = { id: number; name: string };
+// is_exec is for the current space; roles holds every space the user is in.
+export type User = { id: number; email: string; name: string; space: number; is_exec: number; roles: Record<number, Role> };
 export type Person = { id: number; email: string; name: string | null };
 export type Project = {
   id: number;
@@ -17,6 +20,10 @@ export type Project = {
   scope: string | null;
   deliverables: string | null;
   published_at: string | null;
+  space_id: number;
+  term: number | null;
+  closed_at: string | null;
+  previous_id: number | null;
   sow_name: string | null;
   sow_size: number | null;
   sow_type: string | null;
@@ -42,27 +49,28 @@ export async function run(sql: string, ...args: unknown[]) {
 // Task counters; use with `LEFT JOIN tasks t`.
 export const STATS = `COUNT(t.id) AS total,
   COUNT(CASE WHEN t.status = 'done' THEN 1 END) AS done,
-  COUNT(CASE WHEN t.status != 'done' AND t.due_date < date('now') THEN 1 END) AS overdue,
+  COUNT(CASE WHEN t.status != 'done' AND t.due_at < datetime('now') THEN 1 END) AS overdue,
   COUNT(CASE WHEN t.done_at >= datetime('now', '-7 days') THEN 1 END) AS done_7d`;
 export type Stats = { total: number; done: number; overdue: number; done_7d: number };
 
 export const displayName = (p: { name: string | null; email: string }) => p.name ?? p.email;
 
-// Everyone who has finished onboarding: the directory pickers choose from.
-export const people = () =>
-  all<Person>("SELECT id, email, name FROM users WHERE name IS NOT NULL ORDER BY name COLLATE NOCASE");
+export const SPACES: Space[] = [{ id: 1, name: "AI Tech Team" }, { id: 2, name: "QuackHacks" }];
+export const spaceName = (id: number) => SPACES.find((s) => s.id === id)?.name ?? "";
 
-export async function notify(userIds: number[], projectId: number, message: string) {
+// Everyone onboarded in a space: the directory pickers choose from.
+export const people = (spaceId: number) =>
+  all<Person>(
+    `SELECT u.id, u.email, u.name FROM users u JOIN space_members s ON s.user_id = u.id
+     WHERE s.space_id = ? AND u.name IS NOT NULL ORDER BY u.name COLLATE NOCASE`,
+    spaceId,
+  );
+
+export async function notify(userIds: number[], projectId: number, message: string, href: string | null = null) {
   if (!userIds.length) return;
   const db = env().DB;
-  const insert = db.prepare("INSERT INTO notifications (user_id, project_id, message) VALUES (?, ?, ?)");
-  await db.batch(userIds.map((id) => insert.bind(id, projectId, message)));
-}
-
-// The secret in the onboarding link. Execs can rotate it from /exec.
-export async function joinCode() {
-  await run("INSERT OR IGNORE INTO settings (key, value) VALUES ('join_code', ?)", crypto.randomUUID());
-  return (await first<{ value: string }>("SELECT value FROM settings WHERE key = 'join_code'"))!.value;
+  const insert = db.prepare("INSERT INTO notifications (user_id, project_id, message, href) VALUES (?, ?, ?, ?)");
+  await db.batch(userIds.map((id) => insert.bind(id, projectId, message, href)));
 }
 
 let jwks: ReturnType<typeof createRemoteJWKSet> | undefined;
@@ -72,7 +80,10 @@ let jwks: ReturnType<typeof createRemoteJWKSet> | undefined;
 export async function accessEmail(): Promise<string> {
   const token = (await headers()).get("cf-access-jwt-assertion"); // first: marks the route dynamic so nothing prerenders
   const { ACCESS_TEAM, ACCESS_AUD, DEV_USER_EMAIL } = env();
-  if (process.env.NODE_ENV === "development" && DEV_USER_EMAIL) return DEV_USER_EMAIL.toLowerCase();
+  // Local dev only: sign in as DEV_USER_EMAIL, or as anyone via a dev_as cookie to try other roles.
+  if (process.env.NODE_ENV === "development" && DEV_USER_EMAIL) {
+    return ((await cookies()).get("dev_as")?.value || DEV_USER_EMAIL).toLowerCase();
+  }
   if (!ACCESS_TEAM || !ACCESS_AUD) throw new Error("ACCESS_TEAM and ACCESS_AUD must be set");
   if (!token) throw new Error("Not signed in through Cloudflare Access");
   const issuer = `https://${ACCESS_TEAM}.cloudflareaccess.com`;
@@ -82,18 +93,31 @@ export async function accessEmail(): Promise<string> {
   return payload.email.toLowerCase();
 }
 
-// The signed-in, onboarded user. Anyone who hasn't onboarded is sent to /join,
-// so every page and action that calls this is closed to outsiders.
+export const SPACE_COOKIE = "space";
+
+export async function rolesOf(userId: number) {
+  const rows = await all<{ space_id: number; role: Role }>("SELECT space_id, role FROM space_members WHERE user_id = ?", userId);
+  return Object.fromEntries(rows.map((r) => [r.space_id, r.role])) as Record<number, Role>;
+}
+
+// The signed-in, onboarded user, in the space they last picked. Anyone who hasn't
+// onboarded, or isn't in any space, is sent to /join, so every page and action that
+// calls this is closed to outsiders.
 export const getUser = cache(async (): Promise<User> => {
-  const user = await first<User & { name: string | null }>(
-    "SELECT id, email, name, is_exec FROM users WHERE email = ?",
+  const user = await first<{ id: number; email: string; name: string | null }>(
+    "SELECT id, email, name FROM users WHERE email = ?",
     await accessEmail(),
   );
   if (!user?.name) redirect("/join");
-  return user as User;
+  const roles = await rolesOf(user.id);
+  const mine = SPACES.filter((s) => roles[s.id]).map((s) => s.id);
+  if (!mine.length) redirect("/join");
+  const picked = Number((await cookies()).get(SPACE_COOKIE)?.value);
+  const space = mine.includes(picked) ? picked : mine[0];
+  return { ...user, name: user.name, space, roles, is_exec: roles[space] === "exec" ? 1 : 0 };
 });
 
-// Exec: everything. Lead: their projects, drafts and archived included.
+// Exec of the board's space: everything there. Lead: their projects, drafts and archived included.
 // Member: only published, active projects they're on.
 export async function projectAccess(user: User, projectId: number) {
   const project = await first<Project>("SELECT * FROM projects WHERE id = ?", projectId);
@@ -104,8 +128,10 @@ export async function projectAccess(user: User, projectId: number) {
     projectId,
     user.id,
   ));
-  if (!(user.is_exec || isLead || (isMember && project.published_at && !project.archived))) return null;
-  return { project, canManage: !!user.is_exec || isLead };
+  const isExec = user.roles[project.space_id] === "exec";
+  // Closed boards stay readable for their team: that's their history.
+  if (!(isExec || isLead || (isMember && project.published_at && (!project.archived || project.closed_at)))) return null;
+  return { project, isExec, canManage: isExec || isLead };
 }
 
 export async function requireProject(projectId: number, manage = false) {

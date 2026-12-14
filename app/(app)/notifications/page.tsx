@@ -2,11 +2,12 @@ import Link from "next/link";
 import { markAllRead } from "@/app/actions";
 import { all, getUser } from "@/lib/db";
 import { shortDate } from "../dates";
+import { EmptyState } from "../empty-state";
 
 export default async function Notifications() {
   const user = await getUser();
-  const items = await all<{ id: number; message: string; project_id: number | null; created_at: string; read_at: string | null }>(
-    "SELECT id, message, project_id, created_at, read_at FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 100",
+  const items = await all<{ id: number; message: string; project_id: number | null; href: string | null; created_at: string; read_at: string | null }>(
+    "SELECT id, message, project_id, href, created_at, read_at FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 100",
     user.id,
   );
   const unread = items.some((n) => !n.read_at);
@@ -14,19 +15,19 @@ export default async function Notifications() {
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-7 md:px-12">
       <header className="flex items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold">Notifications</h1>
+        <h1 className="text-2xl leading-10 font-bold text-balance">Notifications</h1>
         {unread && (
           <form action={markAllRead}>
             <button className="btn-secondary">Mark all as read</button>
           </form>
         )}
       </header>
-      {items.length === 0 ? <p className="text-muted">Nothing yet.</p> : (
+      {items.length === 0 ? <EmptyState kind="notifications" title="No notifications yet" /> : (
         <ul className="card overflow-hidden">
           {items.map((n) => (
             <li key={n.id} className="border-b border-line last:border-0">
               <Link
-                href={n.project_id ? `/projects/${n.project_id}` : "/notifications"}
+                href={n.href ?? (n.project_id ? `/projects/${n.project_id}` : "/notifications")}
                 className={`flex items-start gap-3 px-4 py-3.5 hover:bg-bg ${n.read_at ? "text-muted" : "font-medium"}`}
               >
                 <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${n.read_at ? "" : "bg-accent"}`} aria-label={n.read_at ? undefined : "Unread"} />

@@ -42,6 +42,10 @@
 		// From Cloudflare Zero Trust: your team name (<team>.cloudflareaccess.com) and the app's AUD tag.
 		// The app refuses every request until both are set.
 		"ACCESS_TEAM": "",
-		"ACCESS_AUD": ""
+		"ACCESS_AUD": "",
+		// From your GitHub App's settings page (README, "GitHub"). Leave empty to hide GitHub features.
+		// GITHUB_CLIENT_SECRET and GITHUB_WEBHOOK_SECRET are secrets: `npx wrangler secret put <NAME>`.
+		"GITHUB_APP_SLUG": "",
+		"GITHUB_CLIENT_ID": ""
 	}
 }

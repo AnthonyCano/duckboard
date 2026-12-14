@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import {
   accessEmail,
@@ -9,13 +10,18 @@ import {
   files,
   first,
   getUser,
-  joinCode,
   notify,
   requireProject,
+  type Role,
   run,
+  SPACE_COOKIE,
+  SPACES,
   STATUSES,
   type Status,
 } from "@/lib/db";
+import { cardPulls, linkPullByUrl } from "@/lib/github";
+import { CRITERIA, REVIEW_SPACE, reviewSlots } from "@/lib/reviews";
+import { nextTerm, termChoices, termOf, wallToSql } from "./(app)/dates";
 
 // Every action is a public POST endpoint: each one checks permissions itself.
 
@@ -23,14 +29,31 @@ const text = (form: FormData, key: string) => String(form.get(key) ?? "").trim()
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const dateOrNull = (v: string) => (DATE.test(v) ? v : null);
 
-async function requireExec() {
+// Exec of the given space (default: the one the user is looking at).
+async function requireExec(spaceId?: number) {
   const user = await getUser();
-  if (!user.is_exec) throw new Error("Forbidden");
+  if (user.roles[spaceId ?? user.space] !== "exec") throw new Error("Forbidden");
   return user;
 }
 
-async function onboardedUser(id: number) {
-  return first<{ id: number }>("SELECT id FROM users WHERE id = ? AND name IS NOT NULL", id);
+async function inSpace(userId: number, spaceId: number) {
+  return !!(await first(
+    "SELECT 1 FROM space_members s JOIN users u ON u.id = s.user_id WHERE s.user_id = ? AND s.space_id = ? AND u.name IS NOT NULL",
+    userId,
+    spaceId,
+  ));
+}
+
+// Put someone on a project as lead or member, or take them off (null). The old row is
+// ended, not deleted, so their history stays.
+async function setProjectRole(projectId: number, userId: number, role: "lead" | "member" | null) {
+  await run(
+    "UPDATE project_roles SET ended_at = datetime('now') WHERE project_id = ?1 AND user_id = ?2 AND ended_at IS NULL AND role IS NOT ?3",
+    projectId,
+    userId,
+    role,
+  );
+  if (role) await run("INSERT OR IGNORE INTO project_roles (project_id, user_id, role) VALUES (?, ?, ?)", projectId, userId, role);
 }
 
 async function isOnProject(projectId: number, userId: number) {
@@ -41,6 +64,10 @@ async function isOnProject(projectId: number, userId: number) {
   ));
 }
 
+function writable(project: { closed_at: string | null }) {
+  if (project.closed_at) throw new Error("This project is closed");
+}
+
 async function sprintOf(projectId: number, sprintId: number | null) {
   if (sprintId === null) return null;
   const sprint = await first("SELECT 1 FROM sprints WHERE id = ? AND project_id = ?", sprintId, projectId);
@@ -48,17 +75,18 @@ async function sprintOf(projectId: number, sprintId: number | null) {
   return sprintId;
 }
 
-// SOW: pdf/doc/docx up to 10 MB, stored in KV under sow/<project id>.
+// SOW: pdf/doc/docx/md up to 10 MB, stored in KV under sow/<project id>.
 const SOW_TYPES: Record<string, string> = {
   pdf: "application/pdf",
   doc: "application/msword",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  md: "text/markdown; charset=utf-8",
 };
 
 async function saveSow(projectId: number, file: FormDataEntryValue | null) {
   if (!(file instanceof File) || !file.size) return;
   const type = SOW_TYPES[file.name.split(".").pop()?.toLowerCase() ?? ""];
-  if (!type) throw new Error("The SOW must be a PDF or Word file");
+  if (!type) throw new Error("The SOW must be a PDF, Word or Markdown file");
   if (file.size > 10 * 1024 * 1024) throw new Error("The SOW must be 10 MB or smaller");
   await files().put(`sow/${projectId}`, await file.arrayBuffer());
   await run(
@@ -72,34 +100,95 @@ async function saveSow(projectId: number, file: FormDataEntryValue | null) {
 
 // --- Onboarding ---
 
-// Anyone with the onboarding link (or whose email an exec pre-added) can join by giving their name.
+const ROLES: Role[] = ["member", "exec"];
+
+// An invite link gives a role in each space it covers. It never takes a role away:
+// an exec who opens a member link stays exec.
 export async function join(form: FormData) {
   const email = await accessEmail();
   const name = text(form, "name").slice(0, 100);
-  if (!name) throw new Error("Enter your name");
-  const invited = await first("SELECT 1 FROM users WHERE email = ?", email);
-  if (!invited && text(form, "code") !== (await joinCode())) {
-    throw new Error("This onboarding link is no longer valid. Ask an exec for a new one.");
-  }
-  await run(
-    "INSERT INTO users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET name = excluded.name",
+  const invite = await all<{ space_id: number; role: Role }>("SELECT space_id, role FROM invites WHERE code = ?", text(form, "code"));
+  const existing = await first<{ id: number; name: string | null }>("SELECT id, name FROM users WHERE email = ?", email);
+  // Someone an exec added by email (the first exec) can join without a link.
+  if (!invite.length && !existing) throw new Error("This invite link is no longer valid. Ask an exec for a new one.");
+  if (!name && !existing?.name) throw new Error("Enter your name");
+  const user = (await first<{ id: number }>(
+    `INSERT INTO users (email, name) VALUES (?1, ?2)
+     ON CONFLICT (email) DO UPDATE SET name = COALESCE(NULLIF(?2, ''), name) RETURNING id`,
     email,
     name,
-  );
+  ))!;
+  for (const { space_id, role } of invite) {
+    await run(
+      `INSERT INTO space_members (space_id, user_id, role) VALUES (?, ?, ?)
+       ON CONFLICT (space_id, user_id) DO UPDATE SET role = CASE WHEN role = 'exec' THEN 'exec' ELSE excluded.role END`,
+      space_id,
+      user.id,
+      role,
+    );
+  }
+  if (invite.length) (await cookies()).set(SPACE_COOKIE, String(invite[0].space_id));
   redirect("/");
 }
 
-export async function rotateJoinCode() {
-  await requireExec();
-  await run("UPDATE settings SET value = ? WHERE key = 'join_code'", crypto.randomUUID());
+// A link for a role in each space the exec runs. Spaces left out aren't included.
+export async function createInvite(form: FormData) {
+  const me = await getUser();
+  const code = crypto.randomUUID();
+  const roles = SPACES.map((s) => [s.id, text(form, `space-${s.id}`)] as const).filter(([, r]) => ROLES.includes(r as Role));
+  if (!roles.length) throw new Error("Pick a role in at least one space");
+  for (const [spaceId, role] of roles) {
+    if (me.roles[spaceId] !== "exec") throw new Error("Forbidden");
+    await run("INSERT INTO invites (code, space_id, role) VALUES (?, ?, ?)", code, spaceId, role);
+  }
   revalidatePath("/exec");
 }
 
-export async function setExec(userId: number, on: boolean) {
-  const me = await requireExec();
-  if (userId === me.id && !on) throw new Error("You can't remove your own exec role");
-  await run("UPDATE users SET is_exec = ? WHERE id = ?", on ? 1 : 0, userId);
+// Any exec in one of the link's spaces can retire it.
+export async function deleteInvite(code: string) {
+  const me = await getUser();
+  const spaces = await all<{ space_id: number }>("SELECT space_id FROM invites WHERE code = ?", code);
+  if (!spaces.some((s) => me.roles[s.space_id] === "exec")) throw new Error("Forbidden");
+  await run("DELETE FROM invites WHERE code = ?", code);
   revalidatePath("/exec");
+}
+
+// Change someone's role in the current space, or remove them from it (null).
+export async function setRole(userId: number, role: Role | null) {
+  const me = await requireExec();
+  if (userId === me.id) throw new Error("You can't change your own role");
+  if (role && !ROLES.includes(role)) throw new Error("Bad role");
+  if (role) {
+    await run("UPDATE space_members SET role = ? WHERE space_id = ? AND user_id = ?", role, me.space, userId);
+  } else {
+    // Leaving a space takes them off its current teams; their history stays.
+    const current = await all<{ project_id: number }>(
+      "SELECT m.project_id FROM project_members m JOIN projects p ON p.id = m.project_id WHERE m.user_id = ? AND p.space_id = ?",
+      userId,
+      me.space,
+    );
+    for (const { project_id } of current) {
+      await run("UPDATE tasks SET assignee_id = NULL WHERE project_id = ? AND assignee_id = ?", project_id, userId);
+      await setProjectRole(project_id, userId, null);
+    }
+    await run("DELETE FROM space_members WHERE space_id = ? AND user_id = ?", me.space, userId);
+  }
+  revalidatePath("/", "layout");
+}
+
+// Opening a board from the other space (a notification, a link) moves the sidebar there.
+export async function followSpace(spaceId: number) {
+  const me = await getUser();
+  if (!me.roles[spaceId] || me.space === spaceId) return;
+  (await cookies()).set(SPACE_COOKIE, String(spaceId), { maxAge: 60 * 60 * 24 * 365, sameSite: "lax" });
+  revalidatePath("/", "layout");
+}
+
+export async function setSpace(spaceId: number) {
+  const me = await getUser();
+  if (!me.roles[spaceId]) throw new Error("Forbidden");
+  (await cookies()).set(SPACE_COOKIE, String(spaceId), { maxAge: 60 * 60 * 24 * 365, sameSite: "lax" });
+  redirect("/");
 }
 
 // --- Projects ---
@@ -110,13 +199,17 @@ export async function createProject(form: FormData) {
   const name = text(form, "name");
   const org = text(form, "org");
   const leadId = Number(form.get("lead"));
+  const term = Number(form.get("term"));
   if (!name || !org) throw new Error("Project name and org are required");
-  if (!(await onboardedUser(leadId))) throw new Error("Pick a project lead");
+  if (!termChoices().includes(term)) throw new Error("Pick a term");
+  if (!(await inSpace(leadId, me.space))) throw new Error("Pick a project lead");
   const color = COLORS.includes(text(form, "color")) ? text(form, "color") : COLORS[0];
   const deliverables = form.getAll("deliverable").map((d) => String(d).trim()).filter(Boolean).slice(0, 50);
   const project = (await first<{ id: number }>(
-    `INSERT INTO projects (name, org, lead_id, color, scope, deliverables)
-     VALUES (?, ?, ?, ?, ?, ?) RETURNING id`,
+    `INSERT INTO projects (space_id, term, name, org, lead_id, color, scope, deliverables)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+    me.space,
+    term,
     name.slice(0, 200),
     org.slice(0, 100),
     leadId,
@@ -124,36 +217,45 @@ export async function createProject(form: FormData) {
     text(form, "scope").slice(0, 10_000) || null,
     deliverables.join("\n") || null,
   ))!;
-  await run("INSERT INTO project_members (project_id, user_id) VALUES (?, ?)", project.id, leadId);
+  await setProjectRole(project.id, leadId, "lead");
   await saveSow(project.id, form.get("sow"));
   // Each deliverable starts as a card in To do for the lead to break down and assign.
   for (const [i, title] of deliverables.entries()) {
     await run("INSERT INTO tasks (project_id, title, position) VALUES (?, ?, ?)", project.id, title.slice(0, 500), i + 1);
   }
   if (leadId !== me.id) {
-    await notify([leadId], project.id, `You've been assigned to lead "${name}". Build your team, sprints and cards, then publish.`);
+    await notify([leadId], project.id, `You've been assigned to lead "${name}". Set up sprints and cards, then publish.`);
   }
   revalidatePath("/", "layout"); // sidebar board list
   redirect(`/projects/${project.id}`);
 }
 
+// The old lead stays on the team as a member.
 export async function setLead(projectId: number, form: FormData) {
-  await requireExec();
+  const { project, isExec } = await requireProject(projectId);
+  if (!isExec) throw new Error("Forbidden");
   const leadId = Number(form.get("lead"));
-  if (!(await onboardedUser(leadId))) throw new Error("Pick a project lead");
-  const project = (await first<{ name: string }>("SELECT name FROM projects WHERE id = ?", projectId))!;
+  if (!(await inSpace(leadId, project.space_id))) throw new Error("Pick a project lead");
+  if (leadId === project.lead_id) return;
+  if (project.lead_id) await setProjectRole(projectId, project.lead_id, "member");
+  await setProjectRole(projectId, leadId, "lead");
   await run("UPDATE projects SET lead_id = ? WHERE id = ?", leadId, projectId);
-  await run("INSERT OR IGNORE INTO project_members (project_id, user_id) VALUES (?, ?)", projectId, leadId);
   await notify([leadId], projectId, `You're now the lead of "${project.name}".`);
   revalidatePath("/", "layout");
 }
 
-// The lead picks the team from everyone who has onboarded. Checked = on the team.
+// Execs pick the team from everyone in the board's space. Checked = on the team.
 export async function setTeam(projectId: number, form: FormData) {
-  const { project } = await requireProject(projectId, true);
+  const { project, isExec } = await requireProject(projectId);
+  if (!isExec) throw new Error("Forbidden");
   const picked = new Set(form.getAll("member").map(Number).filter(Number.isInteger));
   if (project.lead_id) picked.add(project.lead_id);
-  const valid = (await all<{ id: number }>("SELECT id FROM users WHERE name IS NOT NULL")).filter((u) => picked.has(u.id));
+  const valid = (
+    await all<{ id: number }>(
+      "SELECT u.id FROM users u JOIN space_members s ON s.user_id = u.id WHERE s.space_id = ? AND u.name IS NOT NULL",
+      project.space_id,
+    )
+  ).filter((u) => picked.has(u.id));
   const before = new Set(
     (await all<{ user_id: number }>("SELECT user_id FROM project_members WHERE project_id = ?", projectId)).map((m) => m.user_id),
   );
@@ -163,11 +265,9 @@ export async function setTeam(projectId: number, form: FormData) {
     if (keep.has(id)) continue;
     // Their cards go back to Unassigned so the lead can hand them to someone else.
     await run("UPDATE tasks SET assignee_id = NULL WHERE project_id = ? AND assignee_id = ?", projectId, id);
-    await run("DELETE FROM project_members WHERE project_id = ? AND user_id = ?", projectId, id);
+    await setProjectRole(projectId, id, null);
   }
-  for (const id of added) {
-    await run("INSERT INTO project_members (project_id, user_id) VALUES (?, ?)", projectId, id);
-  }
+  for (const id of added) await setProjectRole(projectId, id, "member");
   // Before publishing, the team hears nothing; publishing notifies everyone at once.
   if (project.published_at) await notify(added, projectId, `You've been added to "${project.name}".`);
   revalidatePath("/", "layout");
@@ -199,16 +299,61 @@ export async function removeSow(projectId: number) {
   revalidatePath(`/projects/${projectId}`);
 }
 
-export async function setArchived(projectId: number, archived: boolean) {
-  await requireProject(projectId, true);
-  await run("UPDATE projects SET archived = ? WHERE id = ?", archived ? 1 : 0, projectId);
+// Execs close a project when the term ends: the board goes read-only and its numbers are final.
+export async function setClosed(projectId: number, closed: boolean) {
+  const { project, isExec } = await requireProject(projectId);
+  if (!isExec) throw new Error("Forbidden");
+  await run(
+    "UPDATE projects SET closed_at = ?, archived = ? WHERE id = ?",
+    closed ? new Date().toISOString().slice(0, 19).replace("T", " ") : null,
+    closed ? 1 : 0,
+    projectId,
+  );
+  if (closed) {
+    const team = await all<{ user_id: number }>("SELECT user_id FROM project_members WHERE project_id = ?", projectId);
+    await notify(
+      team.map((m) => m.user_id),
+      projectId,
+      project.space_id === REVIEW_SPACE ? `"${project.name}" is closed. Review your teammates.` : `"${project.name}" is closed.`,
+      project.space_id === REVIEW_SPACE ? "/reviews" : null,
+    );
+  }
   revalidatePath("/", "layout");
+}
+
+// The same project for the next term: a new draft with the same lead and deliverables,
+// linked to this one. The exec picks the team again.
+export async function startNextTerm(projectId: number) {
+  const { project, isExec } = await requireProject(projectId);
+  if (!isExec) throw new Error("Forbidden");
+  const term = nextTerm(project.term ?? termOf());
+  const next = (await first<{ id: number }>(
+    `INSERT INTO projects (space_id, term, name, org, lead_id, color, scope, deliverables, previous_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+    project.space_id,
+    term,
+    project.name,
+    project.org,
+    project.lead_id,
+    project.color,
+    project.scope,
+    project.deliverables,
+    projectId,
+  ))!;
+  if (project.lead_id) await setProjectRole(next.id, project.lead_id, "lead");
+  const deliverables = project.deliverables?.split("\n").map((d) => d.trim()).filter(Boolean) ?? [];
+  for (const [i, title] of deliverables.entries()) {
+    await run("INSERT INTO tasks (project_id, title, position) VALUES (?, ?, ?)", next.id, title, i + 1);
+  }
+  if (project.lead_id) await notify([project.lead_id], next.id, `You're leading "${project.name}" again next term. Set up sprints and cards, then publish.`);
+  revalidatePath("/", "layout");
+  redirect(`/projects/${next.id}`);
 }
 
 // --- Sprints ---
 
 export async function createSprint(projectId: number, form: FormData) {
-  await requireProject(projectId, true);
+  writable((await requireProject(projectId, true)).project);
   const name = text(form, "name");
   if (!name) throw new Error("Sprint name is required");
   await run(
@@ -224,35 +369,57 @@ export async function createSprint(projectId: number, form: FormData) {
 export async function deleteSprint(sprintId: number) {
   const sprint = await first<{ project_id: number }>("SELECT project_id FROM sprints WHERE id = ?", sprintId);
   if (!sprint) return;
-  await requireProject(sprint.project_id, true);
+  writable((await requireProject(sprint.project_id, true)).project);
   await run("DELETE FROM sprints WHERE id = ?", sprintId);
   revalidatePath(`/projects/${sprint.project_id}`);
 }
 
 // --- Cards ---
 
+async function logEvent(taskId: number, userId: number, kind: string, from: unknown = null, to: unknown = null, note: string | null = null) {
+  await run(
+    "INSERT INTO task_events (task_id, user_id, kind, from_value, to_value, note) VALUES (?, ?, ?, ?, ?, ?)",
+    taskId,
+    userId,
+    kind,
+    from === null ? null : String(from),
+    to === null ? null : String(to),
+    note,
+  );
+}
+
 export async function createTask(projectId: number, form: FormData) {
-  await requireProject(projectId);
+  const { user, project } = await requireProject(projectId);
+  writable(project);
   const title = text(form, "title");
   if (!title) throw new Error("Title is required");
   const status = STATUSES.find((s) => s === text(form, "status")) ?? "todo";
   const sprintId = await sprintOf(projectId, Number(form.get("sprint")) || null);
-  await run(
+  const task = (await first<{ id: number }>(
     `INSERT INTO tasks (project_id, title, status, sprint_id, position)
-     VALUES (?1, ?2, ?3, ?4, (SELECT COALESCE(MAX(position), 0) + 1 FROM tasks WHERE project_id = ?1 AND status = ?3))`,
+     VALUES (?1, ?2, ?3, ?4, (SELECT COALESCE(MAX(position), 0) + 1 FROM tasks WHERE project_id = ?1 AND status = ?3)) RETURNING id`,
     projectId,
     title.slice(0, 500),
     status,
     sprintId,
-  );
+  ))!;
+  await logEvent(task.id, user.id, "created");
   revalidatePath(`/projects/${projectId}`);
 }
 
+type TaskRow = {
+  id: number; project_id: number; title: string; status: Status; assignee_id: number | null;
+  sprint_id: number | null; due_at: string | null; original_due_at: string | null;
+};
+
 async function requireTask(taskId: number, manage = false) {
-  const task = await first<{ project_id: number }>("SELECT project_id FROM tasks WHERE id = ?", taskId);
+  const task = await first<TaskRow>(
+    "SELECT id, project_id, title, status, assignee_id, sprint_id, due_at, original_due_at FROM tasks WHERE id = ?",
+    taskId,
+  );
   if (!task) throw new Error("Task not found");
-  await requireProject(task.project_id, manage);
-  return task;
+  const access = await requireProject(task.project_id, manage);
+  return { task, ...access };
 }
 
 export type TaskPatch = {
@@ -262,20 +429,22 @@ export type TaskPatch = {
   sprint_id?: number | null;
   title?: string;
   description?: string | null;
-  due_date?: string | null;
 };
 
 // The patch comes straight from the browser: validate every field.
 export async function updateTask(taskId: number, patch: TaskPatch) {
-  const { project_id } = await requireTask(taskId);
+  const { task, user, project } = await requireTask(taskId);
+  writable(project);
   const sets: string[] = [];
   const args: unknown[] = [];
   const set = (sql: string, value: unknown) => (sets.push(sql), args.push(value));
+  const events: [string, unknown, unknown][] = [];
 
   if (patch.status !== undefined) {
     if (!STATUSES.includes(patch.status)) throw new Error("Bad status");
     set("status = ?", patch.status);
     set("done_at = CASE WHEN ? = 'done' THEN COALESCE(done_at, datetime('now')) END", patch.status);
+    if (patch.status !== task.status) events.push(["status", task.status, patch.status]);
   }
   if (patch.position !== undefined) {
     if (!Number.isFinite(patch.position)) throw new Error("Bad position");
@@ -289,29 +458,186 @@ export async function updateTask(taskId: number, patch: TaskPatch) {
   if (patch.description !== undefined) {
     set("description = ?", patch.description ? String(patch.description).slice(0, 10_000) : null);
   }
-  if (patch.due_date !== undefined) {
-    if (patch.due_date !== null && !DATE.test(patch.due_date)) throw new Error("Bad due date");
-    set("due_date = ?", patch.due_date);
-  }
   if (patch.sprint_id !== undefined) {
-    set("sprint_id = ?", await sprintOf(project_id, patch.sprint_id === null ? null : Number(patch.sprint_id)));
+    const sprintId = await sprintOf(task.project_id, patch.sprint_id === null ? null : Number(patch.sprint_id));
+    set("sprint_id = ?", sprintId);
+    if (sprintId !== task.sprint_id) events.push(["sprint", task.sprint_id, sprintId]);
   }
   if (patch.assignee_id !== undefined) {
     const a = patch.assignee_id;
-    if (a !== null && !(Number.isInteger(a) && (await isOnProject(project_id, a)))) {
+    if (a !== null && !(Number.isInteger(a) && (await isOnProject(task.project_id, a)))) {
       throw new Error("Assignee is not on this project");
     }
     set("assignee_id = ?", a);
+    if (a !== task.assignee_id) events.push(["assignee", task.assignee_id, a]);
   }
   if (!sets.length) return;
   await run(`UPDATE tasks SET ${sets.join(", ")} WHERE id = ?`, ...args, taskId);
-  revalidatePath(`/projects/${project_id}`);
+  for (const [kind, from, to] of events) await logEvent(taskId, user.id, kind, from, to);
+  revalidatePath(`/projects/${task.project_id}`);
+}
+
+// Leads and execs set due dates. Once the board is published, the first date is the one
+// on-time is measured against, and moving it needs a reason that goes in the card's history.
+export async function setDue(taskId: number, wall: string | null, reason: string) {
+  const { task, user, project } = await requireTask(taskId, true);
+  writable(project);
+  const due = wall ? wallToSql(wall) : null;
+  if (wall && !due) throw new Error("Bad due date");
+  if (due === task.due_at) return;
+  const tracked = !!project.published_at && !!task.original_due_at;
+  const note = reason.trim().slice(0, 1000);
+  if (tracked && !note) throw new Error("Say why the date is changing");
+  await run(
+    "UPDATE tasks SET due_at = ?, original_due_at = ? WHERE id = ?",
+    due,
+    tracked ? task.original_due_at : due,
+    taskId,
+  );
+  if (tracked || project.published_at) await logEvent(taskId, user.id, "due", task.due_at, due, note || null);
+  revalidatePath(`/projects/${task.project_id}`);
 }
 
 export async function deleteTask(taskId: number) {
-  const { project_id } = await requireTask(taskId, true);
+  const { task, project } = await requireTask(taskId, true);
+  writable(project);
   await run("DELETE FROM tasks WHERE id = ?", taskId);
-  revalidatePath(`/projects/${project_id}`);
+  revalidatePath(`/projects/${task.project_id}`);
+}
+
+// --- Comments and history ---
+
+export type Activity =
+  | { type: "comment"; id: number; user_id: number | null; name: string | null; email: string | null; body: string; at: string; edited: boolean }
+  | { type: "event"; id: number; user_id: number | null; name: string | null; email: string | null; kind: string; from: string | null; to: string | null; note: string | null; at: string };
+
+// A card's comments and changes, oldest first.
+export async function cardActivity(taskId: number): Promise<Activity[]> {
+  await requireTask(taskId);
+  const [comments, events] = await Promise.all([
+    all<{ id: number; user_id: number | null; name: string | null; email: string | null; body: string; created_at: string; edited_at: string | null }>(
+      `SELECT c.id, c.user_id, u.name, u.email, c.body, c.created_at, c.edited_at
+       FROM task_comments c LEFT JOIN users u ON u.id = c.user_id WHERE c.task_id = ?`,
+      taskId,
+    ),
+    all<{ id: number; user_id: number | null; name: string | null; email: string | null; kind: string; from_value: string | null; to_value: string | null; note: string | null; created_at: string }>(
+      `SELECT e.id, e.user_id, u.name, u.email, e.kind, e.from_value, e.to_value, e.note, e.created_at
+       FROM task_events e LEFT JOIN users u ON u.id = e.user_id WHERE e.task_id = ?`,
+      taskId,
+    ),
+  ]);
+  return [
+    ...comments.map((c) => ({ type: "comment" as const, id: c.id, user_id: c.user_id, name: c.name, email: c.email, body: c.body, at: c.created_at, edited: !!c.edited_at })),
+    ...events.map((e) => ({ type: "event" as const, id: e.id, user_id: e.user_id, name: e.name, email: e.email, kind: e.kind, from: e.from_value, to: e.to_value, note: e.note, at: e.created_at })),
+  ].sort((a, b) => a.at.localeCompare(b.at) || a.id - b.id);
+}
+
+// Anyone who can see the card can comment. The assignee and the lead hear about it.
+export async function addComment(taskId: number, body: string) {
+  const { task, user, project } = await requireTask(taskId);
+  writable(project);
+  const text = body.trim().slice(0, 5000);
+  if (!text) throw new Error("Write a comment");
+  await run("INSERT INTO task_comments (task_id, user_id, body) VALUES (?, ?, ?)", taskId, user.id, text);
+  const to = [...new Set([task.assignee_id, project.lead_id])].filter((id): id is number => !!id && id !== user.id);
+  await notify(to, task.project_id, `${user.name} commented on "${task.title}".`);
+  revalidatePath(`/projects/${task.project_id}`);
+}
+
+async function requireComment(commentId: number) {
+  const comment = await first<{ task_id: number; user_id: number | null }>("SELECT task_id, user_id FROM task_comments WHERE id = ?", commentId);
+  if (!comment) throw new Error("Comment not found");
+  const access = await requireTask(comment.task_id);
+  writable(access.project);
+  return { comment, ...access };
+}
+
+export async function editComment(commentId: number, body: string) {
+  const { comment, user, task } = await requireComment(commentId);
+  if (comment.user_id !== user.id) throw new Error("Forbidden");
+  const text = body.trim().slice(0, 5000);
+  if (!text) throw new Error("Write a comment");
+  await run("UPDATE task_comments SET body = ?, edited_at = datetime('now') WHERE id = ?", text, commentId);
+  revalidatePath(`/projects/${task.project_id}`);
+}
+
+// Authors delete their own comments; execs can delete any.
+export async function deleteComment(commentId: number) {
+  const { comment, user, task, isExec } = await requireComment(commentId);
+  if (comment.user_id !== user.id && !isExec) throw new Error("Forbidden");
+  await run("DELETE FROM task_comments WHERE id = ?", commentId);
+  revalidatePath(`/projects/${task.project_id}`);
+}
+
+// --- GitHub ---
+
+const REPO = /^[\w.-]+\/[\w.-]+$/;
+
+// Leads and execs say which repos belong to a project; their PRs then match its cards.
+export async function addRepo(projectId: number, form: FormData) {
+  await requireProject(projectId, true);
+  const repo = text(form, "repo").replace(/^https:\/\/github\.com\//, "").replace(/(\.git|\/)$/, "");
+  if (!REPO.test(repo)) throw new Error("Use owner/repo, like quackhacks/site");
+  await run("INSERT OR IGNORE INTO project_repos (project_id, repo) VALUES (?, ?)", projectId, repo);
+  revalidatePath(`/projects/${projectId}`);
+}
+
+export async function removeRepo(projectId: number, repo: string) {
+  await requireProject(projectId, true);
+  await run("DELETE FROM project_repos WHERE project_id = ? AND repo = ?", projectId, repo);
+  revalidatePath(`/projects/${projectId}`);
+}
+
+export async function pullRequests(taskId: number) {
+  await requireTask(taskId);
+  return cardPulls(taskId);
+}
+
+// For repos the app can't see (a client that won't install it): paste the PR link on the card.
+export async function linkPull(taskId: number, url: string) {
+  const { user, project } = await requireTask(taskId);
+  writable(project);
+  const gh = await first<{ login: string }>("SELECT login FROM github_accounts WHERE user_id = ?", user.id);
+  await linkPullByUrl(url, taskId, gh?.login ?? null);
+  revalidatePath(`/projects/${project.id}`);
+}
+
+export async function unlinkPull(taskId: number, repo: string, number: number) {
+  const { task, user, project, canManage } = await requireTask(taskId);
+  writable(project);
+  if (!canManage && task.assignee_id !== user.id) throw new Error("Forbidden");
+  await run("UPDATE gh_pulls SET task_id = NULL WHERE task_id = ? AND repo = ? AND number = ?", taskId, repo, number);
+  revalidatePath(`/projects/${project.id}`);
+}
+
+export async function unlinkGithub() {
+  const user = await getUser();
+  await run("DELETE FROM github_accounts WHERE user_id = ?", user.id);
+  revalidatePath(`/people/${user.id}`);
+}
+
+// --- Reviews ---
+
+// One review per reviewer, teammate and project; saving again replaces it.
+export async function saveReview(projectId: number, revieweeId: number, form: FormData) {
+  const me = await getUser();
+  const slot = (await reviewSlots(me.id)).find((r) => r.project_id === projectId && r.reviewee_id === revieweeId);
+  if (!slot) throw new Error("Forbidden");
+  const scores = CRITERIA.map(([key]) => Number(form.get(key)));
+  if (!scores.every((n) => Number.isInteger(n) && n >= 1 && n <= 5)) throw new Error("Rate every area from 1 to 5");
+  await run(
+    `INSERT INTO reviews (project_id, reviewer_id, reviewee_id, delivery, communication, quality, teamwork, note)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (project_id, reviewer_id, reviewee_id) DO UPDATE SET
+       delivery = excluded.delivery, communication = excluded.communication, quality = excluded.quality,
+       teamwork = excluded.teamwork, note = excluded.note, updated_at = datetime('now')`,
+    projectId,
+    me.id,
+    revieweeId,
+    ...scores,
+    text(form, "note").slice(0, 3000) || null,
+  );
+  revalidatePath("/", "layout");
 }
 
 // --- Notifications ---

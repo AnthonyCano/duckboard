@@ -26,14 +26,14 @@ export function PersonPicker({ name, people, label, onPick }: {
         aria-label={label}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="flex h-11 w-full items-center gap-2.5 rounded-lg border border-line-strong bg-surface px-3 text-left font-normal hover:border-accent"
+        className="flex h-11 w-full items-center gap-2.5 rounded-lg border border-line-strong bg-surface px-3 text-left font-normal transition-colors duration-150 hover:border-accent"
       >
         {picked ? <><Avatar person={picked} size={28} /><span className="flex-1 font-medium">{picked.name}</span></>
           : <span className="flex-1 text-muted">{label}</span>}
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted" aria-hidden><path d="m6 9 6 6 6-6" /></svg>
       </button>
       {open && (
-        <ul role="listbox" aria-label={label} className="absolute inset-x-0 top-full z-10 mt-1 max-h-64 overflow-y-auto rounded-lg border border-line bg-surface p-1 shadow-lg">
+        <ul role="listbox" aria-label={label} className="enter absolute inset-x-0 top-full z-10 mt-1 max-h-64 overflow-y-auto rounded-lg border border-line bg-surface p-1 shadow-lg">
           {people.map((p) => (
             <li key={p.id} role="option" aria-selected={picked?.id === p.id}>
               <button

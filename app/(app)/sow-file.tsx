@@ -1,7 +1,14 @@
 import { X } from "../icons";
 
-export const SOW_ACCEPT = ".pdf,.doc,.docx";
-export const SOW_MAX = 10 * 1024 * 1024;
+export const SOW_ACCEPT = ".pdf,.doc,.docx,.md";
+export const SOW_MAX = 10 * 1024 * 1024; // keep in sync with saveSow in app/actions.ts
+
+// Checked in the browser before upload; the server checks again.
+export function sowProblem(file: File) {
+  if (!SOW_ACCEPT.split(",").some((ext) => file.name.toLowerCase().endsWith(ext))) return "Upload a PDF, Word or Markdown file.";
+  if (file.size > SOW_MAX) return `${file.name} is ${fileSize(file.size)}. The limit is 10 MB.`;
+  return null;
+}
 
 export const fileSize = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 

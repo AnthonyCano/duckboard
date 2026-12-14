@@ -1,13 +1,16 @@
 import { notFound } from "next/navigation";
-import { createSprint, deleteSprint, publishProject, setArchived, setLead, setTeam } from "@/app/actions";
-import { all, displayName, getUser, people, projectAccess, type Person, type Sprint } from "@/lib/db";
-import { File, More, Users, Calendar, X } from "../../../icons";
+import { addRepo, createSprint, deleteSprint, publishProject, removeRepo, setClosed, setLead, setTeam, startNextTerm } from "@/app/actions";
+import Link from "next/link";
+import { all, displayName, first, getUser, people, projectAccess, type Person, type Sprint } from "@/lib/db";
+import { githubEnv } from "@/lib/github";
+import { File, Lock, More, Repeat, Users, Calendar, X } from "../../../icons";
 import { Avatar } from "../../avatar";
-import { sprintLabel } from "../../dates";
+import { sprintLabel, termLabel } from "../../dates";
 import { Breakdown } from "../../progress";
 import { PersonPicker } from "../../person-picker";
 import { SowFile } from "../../sow-file";
 import { SowUpload } from "../../sow-upload";
+import { FollowSpace } from "../../follow-space";
 import { Board, type Task } from "./board";
 
 const headerBtn = "inline-flex h-[34px] items-center gap-1.5 rounded-lg bg-white/20 px-3 font-semibold text-white hover:bg-white/30";
@@ -27,12 +30,15 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
   const user = await getUser();
   const access = await projectAccess(user, id);
   if (!access) notFound();
-  const { project, canManage } = access;
+  const { project, canManage, isExec } = access;
 
-  const [tasks, members, sprints, directory] = await Promise.all([
+  const locked = !!project.closed_at;
+  const [tasks, members, sprints, directory, previous, repos] = await Promise.all([
     all<Task>(
-      `SELECT id, title, description, status, assignee_id, sprint_id, due_date, position
-       FROM tasks WHERE project_id = ? ORDER BY position`,
+      `SELECT t.id, t.title, t.description, t.status, t.assignee_id, t.sprint_id, t.due_at, t.original_due_at, t.position,
+         (SELECT COUNT(*) FROM task_events e WHERE e.task_id = t.id AND e.kind = 'due') AS moves,
+         (SELECT COUNT(*) FROM task_comments c WHERE c.task_id = t.id) AS comments
+       FROM tasks t WHERE t.project_id = ? ORDER BY t.position`,
       id,
     ),
     all<Person>(
@@ -42,8 +48,11 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
       project.lead_id,
     ),
     all<Sprint>("SELECT id, name, start_date, end_date FROM sprints WHERE project_id = ? ORDER BY start_date, id", id),
-    canManage ? people() : Promise.resolve([]),
+    isExec ? people(project.space_id) : Promise.resolve([]),
+    project.previous_id ? first<{ id: number; term: number | null }>("SELECT id, term FROM projects WHERE id = ?", project.previous_id) : null,
+    canManage ? all<{ repo: string }>("SELECT repo FROM project_repos WHERE project_id = ? ORDER BY repo", id) : [],
   ]);
+  const appSlug = githubEnv().GITHUB_APP_SLUG;
   const lead = members.find((m) => m.id === project.lead_id);
   const memberIds = new Set(members.map((m) => m.id));
   const draft = !project.published_at;
@@ -52,11 +61,13 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
 
   return (
     <div className="flex flex-1 flex-col" style={{ background: project.color }}>
+      {project.space_id !== user.space && <FollowSpace space={project.space_id} />}
       <header className="flex flex-wrap items-center gap-3 bg-black/20 px-5 py-3.5 text-white">
         <h1 className="text-xl font-bold">{project.name}</h1>
         <span className="rounded-md bg-white/20 px-2 py-0.5 text-xs">{project.org}</span>
+        {project.term && <span className="rounded-md bg-white/20 px-2 py-0.5 text-xs">{termLabel(project.term)}</span>}
         {draft && <span className="badge-draft">Draft</span>}
-        {!!project.archived && <span className="rounded-md bg-white px-2 py-0.5 text-xs font-semibold text-ink">Archived</span>}
+        {locked && <span className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-0.5 text-xs font-semibold text-ink"><Lock size={12} />Closed</span>}
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <div className="flex -space-x-1.5">
             {members.slice(0, 6).map((m) => (
@@ -67,10 +78,10 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
             )}
           </div>
           <button popoverTarget="brief" className={headerBtn}><File />Project brief</button>
-          {canManage && <button popoverTarget="team" className={headerBtn}><Users />Team</button>}
-          {canManage && <button popoverTarget="sprints" className={headerBtn}><Calendar />Sprints</button>}
-          <button popoverTarget="menu" className={`${headerBtn} w-[34px] justify-center px-0`} aria-label="Board menu"><More size={18} /></button>
-          {draft && canManage && (
+          {isExec && !locked && <button popoverTarget="team" className={headerBtn}><Users />Team</button>}
+          {canManage && !locked && <button popoverTarget="sprints" className={headerBtn}><Calendar />Sprints</button>}
+          <button popoverTarget="menu" className={`${headerBtn} w-[34px] justify-center px-0`} aria-label={canManage ? "Board settings" : "Workload"}><More size={18} /></button>
+          {draft && canManage && !locked && (
             <form action={publishProject.bind(null, id)}>
               <button className="h-[34px] rounded-lg bg-white px-3.5 font-bold text-accent hover:bg-accent-soft">Publish to team</button>
             </form>
@@ -84,7 +95,11 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
         sprints={sprints}
         projectId={id}
         projectName={project.name}
-        canDelete={canManage}
+        canManage={canManage}
+        isExec={isExec}
+        published={!draft}
+        locked={locked}
+        me={user.id}
         initialCard={tasks.some((t) => t.id === card) ? card : null}
       />
 
@@ -93,6 +108,10 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
         <div className="modal-body max-h-[70vh] overflow-y-auto">
           <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2">
             <dt className="text-muted">Org or client</dt><dd>{project.org}</dd>
+            {project.term && <><dt className="text-muted">Term</dt><dd>{termLabel(project.term)}</dd></>}
+            {previous && (
+              <><dt className="text-muted">Previous term</dt><dd><Link href={`/projects/${previous.id}`} className="text-accent hover:underline">{previous.term ? termLabel(previous.term) : "Open"}</Link></dd></>
+            )}
             <dt className="text-muted">Project lead</dt><dd>{lead ? displayName(lead) : "None"}</dd>
           </dl>
           <section className="field">
@@ -115,7 +134,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
         </div>
       </div>
 
-      {canManage && (
+      {isExec && (
         <div id="team" popover="auto" className="modal">
           <form action={setTeam.bind(null, id)}>
             <ModalHead id="team" title="Team" />
@@ -178,24 +197,79 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
       )}
 
       <div id="menu" popover="auto" className="modal w-[min(44rem,calc(100vw-2rem))]">
-        <ModalHead id="menu" title="Who's doing what" />
+        <ModalHead id="menu" title={canManage ? "Board settings" : "Workload"} />
         <div className="modal-body">
-          <Breakdown projectId={id} />
-        </div>
-        {canManage && (
-          <div className="modal-foot flex-wrap justify-between">
-            {!!user.is_exec && directory.length > 0 ? (
-              <form action={setLead.bind(null, id)} className="flex gap-2">
-                <div className="w-56"><PersonPicker name="lead" people={directory.filter((p) => p.id !== project.lead_id)} label="New project lead" /></div>
+          <section className="flex flex-col gap-2">
+            {canManage && <h3 className="font-semibold">Workload</h3>}
+            <div className="overflow-x-auto"><Breakdown projectId={id} linkPeople={canManage} /></div>
+          </section>
+          {canManage && !locked && (
+            <section className="flex flex-col gap-2">
+              <div className="flex items-center gap-2">
+                <h3 className="font-semibold">GitHub repositories</h3>
+                {appSlug && (
+                  <a href={`https://github.com/apps/${appSlug}/installations/new`} target="_blank" rel="noreferrer" className="ml-auto text-sm font-medium text-accent hover:underline">
+                    Install the GitHub app
+                  </a>
+                )}
+              </div>
+              {repos.length > 0 && (
+                <ul>
+                  {repos.map((r) => (
+                    <li key={r.repo} className="flex items-center gap-2 border-b border-line py-1.5 last:border-0">
+                      <a href={`https://github.com/${r.repo}`} target="_blank" rel="noreferrer" className="flex-1 font-medium hover:text-accent hover:underline">{r.repo}</a>
+                      <form action={removeRepo.bind(null, id, r.repo)}>
+                        <button className="btn-icon h-8 w-8 hover:text-danger" aria-label={`Remove ${r.repo}`}><X /></button>
+                      </form>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <form action={addRepo.bind(null, id)} className="flex items-end gap-2">
+                <label className="field flex-1">
+                  Repository
+                  <input name="repo" required placeholder="owner/repo" spellCheck={false} autoComplete="off" pattern="(https://github\.com/)?[\w.\-]+/[\w.\-]+(\.git)?/?" />
+                </label>
+                <button className="btn-secondary">Add repository</button>
+              </form>
+            </section>
+          )}
+          {isExec && !locked && directory.length > 1 && (
+            <section className="flex flex-col gap-2">
+              <h3 className="font-semibold">Project lead</h3>
+              <form action={setLead.bind(null, id)} className="flex flex-wrap items-center gap-2">
+                <div className="w-64"><PersonPicker name="lead" people={directory.filter((p) => p.id !== project.lead_id)} label="Choose a new lead" /></div>
                 <button className="btn-secondary">Change lead</button>
               </form>
-            ) : <span />}
-            <form action={setArchived.bind(null, id, !project.archived)}>
-              <button className={project.archived ? "btn-secondary" : "btn-danger"}>{project.archived ? "Unarchive board" : "Archive board"}</button>
+            </section>
+          )}
+        </div>
+        {isExec && (
+          <div className="modal-foot">
+            <form action={startNextTerm.bind(null, id)} className="mr-auto">
+              <button className="btn-secondary"><Repeat />Start next term</button>
             </form>
+            {locked ? (
+              <form action={setClosed.bind(null, id, false)}><button className="btn-secondary">Reopen project</button></form>
+            ) : (
+              <button popoverTarget="close-project" className="btn-danger">Close project</button>
+            )}
           </div>
         )}
       </div>
+
+      {isExec && !locked && (
+        <div id="close-project" popover="auto" className="modal w-[min(26rem,calc(100vw-2rem))]">
+          <div className="modal-body">
+            <h2 className="text-lg font-bold text-balance">Close {project.name}?</h2>
+            <p className="text-ink-2">The board becomes read-only and its numbers count as final. You can reopen it later.</p>
+          </div>
+          <div className="modal-foot">
+            <button popoverTarget="close-project" popoverTargetAction="hide" className="btn-secondary">Cancel</button>
+            <form action={setClosed.bind(null, id, true)}><button className="btn-danger">Close project</button></form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,45 +1,65 @@
-import { all, first, getUser } from "@/lib/db";
-import { Bell, Chart, CheckSquare, Flag, Grid, Logo } from "../icons";
+import { setSpace } from "@/app/actions";
+import { all, first, getUser, SPACES } from "@/lib/db";
+import { REVIEW_SPACE, reviewSlots } from "@/lib/reviews";
+import { Bell, Chart, CheckSquare, Flag, Grid, Logo, Person, Star } from "../icons";
 import { Avatar } from "./avatar";
 import { NavLink } from "./nav-link";
 
 // Everything in (app) requires an onboarded user; getUser() sends everyone else to /join.
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await getUser();
-  const [leads, unread, boards] = await Promise.all([
-    first("SELECT 1 FROM projects WHERE lead_id = ?", user.id),
+  const [leads, unread, boards, slots] = await Promise.all([
+    first("SELECT 1 FROM project_roles r JOIN projects p ON p.id = r.project_id WHERE r.user_id = ? AND r.role = 'lead' AND p.space_id = ?", user.id, user.space),
     first<{ n: number }>("SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL", user.id),
     all<{ id: number; name: string; color: string }>(
       `SELECT id, name, color FROM projects
-       WHERE archived = 0 AND (?2 OR lead_id = ?1 OR (published_at IS NOT NULL AND id IN (SELECT project_id FROM project_members WHERE user_id = ?1)))
+       WHERE archived = 0 AND space_id = ?3 AND (?2 OR lead_id = ?1 OR (published_at IS NOT NULL AND id IN (SELECT project_id FROM project_members WHERE user_id = ?1)))
        ORDER BY name COLLATE NOCASE`,
       user.id,
       user.is_exec,
+      user.space,
     ),
+    user.space === REVIEW_SPACE ? reviewSlots(user.id) : [],
   ]);
+  const toReview = slots.filter((s) => s.delivery === null).length;
+  const spaces = SPACES.filter((s) => user.roles[s.id]);
 
   return (
-    <div className="flex flex-1 flex-wrap">
+    <div className="flex flex-1 flex-col md:flex-row">
       <nav aria-label="Workspace" className="flex w-full flex-col gap-6 border-b border-line bg-surface px-3.5 py-5 md:sticky md:top-0 md:h-screen md:w-64 md:shrink-0 md:overflow-y-auto md:border-r md:border-b-0">
         <div className="flex items-center gap-2.5 px-1.5">
           <span className="grid h-8 w-8 place-items-center rounded-lg bg-accent text-white"><Logo size={18} /></span>
-          <div>
-            <div className="text-[15px] font-bold">duckboard</div>
-            <div className="text-xs text-muted">AISA · QuackHacks · Tech</div>
-          </div>
+          <span className="text-[15px] font-bold">duckboard</span>
         </div>
+
+        {spaces.length > 1 && (
+          <div role="group" aria-label="Space" className="grid grid-cols-2 gap-1 rounded-lg bg-list p-1">
+            {spaces.map((s) => (
+              <form key={s.id} action={setSpace.bind(null, s.id)} className="contents">
+                <button
+                  aria-pressed={s.id === user.space}
+                  className={`h-8 truncate rounded-md px-2 text-[13px] transition-[background-color,color,box-shadow] duration-150 ${s.id === user.space ? "bg-surface font-semibold text-ink shadow-sm" : "text-ink-2 hover:text-ink"}`}
+                >
+                  {s.name}
+                </button>
+              </form>
+            ))}
+          </div>
+        )}
 
         <div className="flex flex-col gap-0.5">
           <NavLink href="/" icon={<Grid />}>Boards</NavLink>
           <NavLink href="/cards" icon={<CheckSquare />}>My cards</NavLink>
+          <NavLink href={`/people/${user.id}`} icon={<Person />}>My stats</NavLink>
           {!!leads && <NavLink href="/lead" icon={<Flag />}>Leading</NavLink>}
+          {slots.length > 0 && <NavLink href="/reviews" icon={<Star />} count={toReview}>Reviews</NavLink>}
           {!!user.is_exec && <NavLink href="/exec" icon={<Chart />}>Exec overview</NavLink>}
           <NavLink href="/notifications" icon={<Bell />} count={unread?.n}>Notifications</NavLink>
         </div>
 
         {boards.length > 0 && (
           <div className="flex flex-col gap-0.5">
-            <div className="px-2.5 pb-1.5 text-[11px] font-semibold tracking-wider text-muted uppercase">Your boards</div>
+            <div className="px-2.5 pb-1.5 text-xs font-medium text-muted">Your boards</div>
             {boards.map((b) => (
               <NavLink key={b.id} href={`/projects/${b.id}`} icon={<span className="h-3.5 w-3.5 rounded" style={{ background: b.color }} />} compact>
                 {b.name}
@@ -52,7 +72,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <Avatar person={user} size={32} />
           <div className="min-w-0">
             <div className="truncate font-semibold">{user.name}</div>
-            <div className="truncate text-xs text-muted">{user.is_exec ? "Exec" : user.email}</div>
+            <div className="truncate text-xs text-muted">{user.is_exec ? "Exec" : "Member"}</div>
           </div>
         </div>
       </nav>
