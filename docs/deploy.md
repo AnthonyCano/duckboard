@@ -36,8 +36,6 @@ Without it, the GitHub parts stay hidden and people can still paste pull request
 3. GitHub has to reach the webhook without signing in. In Zero Trust → Access → Applications, add a self-hosted application for the same domain with the path `api/github/webhook` and a Bypass policy. The webhook checks GitHub's signature itself.
 4. `npm run deploy`. Everyone connects their account from My stats, and leads add repos in Board settings.
 
-To try it locally, put `GITHUB_CLIENT_ID` and `GITHUB_WEBHOOK_SECRET` in `.dev.vars`.
-
 ## Updating
 
 Back up and migrate before deploying, so the new code never runs against the old schema. Migrations can't be undone.
