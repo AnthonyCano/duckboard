@@ -1,2 +1,5 @@
 NEXTJS_ENV=development
 DEV_USER_EMAIL=you@gmail.com
+# GitHub App (optional locally)
+GITHUB_CLIENT_SECRET=
+GITHUB_WEBHOOK_SECRET=

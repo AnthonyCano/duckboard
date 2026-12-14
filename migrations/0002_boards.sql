@@ -1,0 +1,4 @@
+ALTER TABLE projects ADD COLUMN color TEXT NOT NULL DEFAULT '#0c66e4';
+ALTER TABLE tasks ADD COLUMN description TEXT;
+ALTER TABLE tasks ADD COLUMN position REAL NOT NULL DEFAULT 0;
+UPDATE tasks SET position = id;
