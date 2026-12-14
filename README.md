@@ -23,16 +23,4 @@ Task boards for the AI Tech Team and QuackHacks.
 | Stats | Their own | Theirs and their team's | Everyone in the club |
 | Reviews | Write them | Read their team's, never their own | Read all |
 
-An exec in one club only sees that club's part of someone's stats.
-
-## Running it locally
-
-```sh
-npm install
-cp .dev.vars.example .dev.vars   # set DEV_USER_EMAIL to your email
-npx wrangler d1 migrations apply duckboard --local
-npx wrangler d1 execute duckboard --local --command "INSERT INTO users (email) VALUES ('you@example.com'); INSERT INTO space_members (space_id, user_id, role) SELECT s.id, u.id, 'exec' FROM users u, spaces s WHERE u.email = 'you@example.com'"
-npm run dev                      # open localhost:3000 and enter your name
-```
-
-Built with Next.js on Cloudflare Workers ([OpenNext](https://opennext.js.org/cloudflare)), D1 and Cloudflare Access, all on the free tier. Deploying and the GitHub App setup are in [docs/deploy.md](docs/deploy.md).
+Built with Next.js on Cloudflare Workers, D1 and Cloudflare Access. Setup is in [docs/deploy.md](docs/deploy.md).
