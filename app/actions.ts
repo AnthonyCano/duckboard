@@ -21,6 +21,7 @@ import {
 } from "@/lib/db";
 import { cardPulls, linkPullByUrl } from "@/lib/github";
 import { CRITERIA, REVIEW_SPACE, reviewSlots } from "@/lib/reviews";
+import { KINDS, type KpiKind, SEATS } from "@/lib/seats";
 import { nextTerm, termChoices, termOf, wallToSql, weekOf } from "./(app)/dates";
 
 // Every action is a public POST endpoint: each one checks permissions itself.
@@ -693,14 +694,53 @@ export async function bumpKpi(kpiId: number, delta: 1 | -1) {
   refreshWeek();
 }
 
-// New KPI (kpiId null) or a rename / new target. Counts stay.
+// This week's figure: the count or dollars for the week, or the latest reading for level and percent.
+export async function setKpi(kpiId: number, form: FormData) {
+  const user = await requireExec();
+  const kpi = await first<{ kind: KpiKind }>("SELECT kind FROM exec_kpis WHERE id = ? AND user_id = ?", kpiId, user.id);
+  if (!kpi) throw new Error("Forbidden");
+  const value = Number(form.get("value"));
+  if (!Number.isInteger(value) || value < 0 || value > (kpi.kind === "percent" ? 100 : 1_000_000)) throw new Error("Enter a whole number");
+  await run(
+    "INSERT INTO exec_kpi_counts (kpi_id, week, amount) VALUES (?1, ?2, ?3) ON CONFLICT (kpi_id, week) DO UPDATE SET amount = ?3",
+    kpiId,
+    weekOf(),
+    value,
+  );
+  refreshWeek();
+}
+
+// New KPI (kpiId null) or a rename / new target / new type. Counts stay.
 export async function saveKpi(kpiId: number | null, form: FormData) {
   const user = await requireExec();
   const name = text(form, "name").slice(0, 80);
   const target = Number(form.get("target"));
-  if (!name || !Number.isInteger(target) || target < 1 || target > 100000) throw new Error("Give the KPI a name and a target of 1 or more");
-  if (kpiId === null) await run("INSERT INTO exec_kpis (space_id, user_id, name, target) VALUES (?, ?, ?, ?)", user.space, user.id, name, target);
-  else await run("UPDATE exec_kpis SET name = ?, target = ? WHERE id = ? AND user_id = ?", name, target, kpiId, user.id);
+  const kind = text(form, "kind") as KpiKind;
+  if (!(kind in KINDS)) throw new Error("Bad KPI type");
+  if (!name || !Number.isInteger(target) || target < 1 || target > (kind === "percent" ? 100 : 1_000_000)) throw new Error("Give the KPI a name and a target of 1 or more");
+  if (kpiId === null) await run("INSERT INTO exec_kpis (space_id, user_id, name, target, kind) VALUES (?, ?, ?, ?, ?)", user.space, user.id, name, target, kind);
+  else await run("UPDATE exec_kpis SET name = ?, target = ?, kind = ? WHERE id = ? AND user_id = ?", name, target, kind, kpiId, user.id);
+  refreshWeek();
+}
+
+// Adds the seat's starter KPIs the exec doesn't have yet (matched by name).
+export async function addSeatKpis() {
+  const user = await requireExec();
+  const row = await first<{ seat: string | null }>("SELECT seat FROM space_members WHERE space_id = ? AND user_id = ?", user.space, user.id);
+  const seat = row?.seat ? SEATS[row.seat] : undefined;
+  if (!seat) return;
+  const have = new Set((await all<{ name: string }>("SELECT name FROM exec_kpis WHERE space_id = ? AND user_id = ?", user.space, user.id)).map((k) => k.name));
+  for (const [name, target, kind] of seat.kpis) {
+    if (!have.has(name)) await run("INSERT INTO exec_kpis (space_id, user_id, name, target, kind) VALUES (?, ?, ?, ?, ?)", user.space, user.id, name, target, kind);
+  }
+  refreshWeek();
+}
+
+// Any exec can set any exec's seat in this space; "" clears it.
+export async function setSeat(userId: number, seat: string) {
+  const me = await requireExec();
+  if (seat && !(seat in SEATS)) throw new Error("Bad seat");
+  await run("UPDATE space_members SET seat = ? WHERE space_id = ? AND user_id = ? AND role = 'exec'", seat || null, me.space, userId);
   refreshWeek();
 }
 

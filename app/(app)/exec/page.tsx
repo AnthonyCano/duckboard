@@ -2,13 +2,14 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { createInvite, deleteInvite, setRole } from "@/app/actions";
-import { execKpis } from "@/lib/kpi";
+import { execKpis, kpiValue } from "@/lib/kpi";
 import { all, COLORS, getUser, people, type Role, SPACES, spaceName, STATS, type Stats } from "@/lib/db";
 import { Copy, X } from "../../icons";
 import { Avatar } from "../avatar";
 import { CopyButton } from "../copy-button";
 import { NewProject } from "../new-project";
 import { RoleSelect } from "./role-select";
+import { SeatSelect } from "./seat-select";
 import { shortDate, termLabel, termOf, termStart, weekOf } from "../dates";
 import { Progress } from "../progress";
 
@@ -50,8 +51,8 @@ export default async function Exec() {
        ORDER BY created_at, space_id`,
       ...mySpaces.map((s) => s.id),
     ),
-    all<{ id: number; email: string; name: string; week_done: number; term_done: number; todo: number }>(
-      `SELECT u.id, u.email, u.name,
+    all<{ id: number; email: string; name: string; seat: string | null; week_done: number; term_done: number; todo: number }>(
+      `SELECT u.id, u.email, u.name, s.seat,
          COUNT(CASE WHEN i.week = ?2 THEN 1 END) AS week_done,
          COUNT(CASE WHEN i.week >= ?3 THEN 1 END) AS term_done,
          COUNT(i.id) - COUNT(i.week) AS todo
@@ -108,7 +109,10 @@ export default async function Exec() {
                 <td>
                   <span className="flex items-center gap-2.5">
                     <Avatar person={e} size={28} />
-                    <Link href={e.id === user.id ? "/week" : `/week/${e.id}`} className="font-medium hover:text-accent hover:underline">{e.name}</Link>
+                    <span className="flex flex-col items-start">
+                      <Link href={e.id === user.id ? "/week" : `/week/${e.id}`} className="font-medium hover:text-accent hover:underline">{e.name}</Link>
+                      <SeatSelect key={e.seat} userId={e.id} name={e.name} seat={e.seat} />
+                    </span>
                   </span>
                 </td>
                 <td className={`tabular-nums ${e.week_done ? "" : "text-muted"}`}>{e.week_done}</td>
@@ -118,12 +122,12 @@ export default async function Exec() {
                   {kpis.length ? (
                     <span className="flex flex-col gap-1.5 py-1">
                       {kpis.map((k) => (
-                        <span key={k.id} className="grid grid-cols-[11rem_4rem_auto] items-center gap-3 text-[13px]">
-                          <span className="truncate text-ink-2">{k.name}</span>
+                        <span key={k.id} className="grid grid-cols-[13rem_4rem_auto] items-center gap-3 text-[13px]">
+                          <span className="truncate text-ink-2" title={k.name}>{k.name}</span>
                           <span className="h-1.5 overflow-hidden rounded-full bg-[#eef0f3]" aria-hidden>
-                            <span className={`block h-full rounded-full ${k.total >= k.target ? "bg-[#1f7a55]" : "bg-accent"}`} style={{ width: `${Math.min(100, (k.total / k.target) * 100)}%` }} />
+                            <span className={`block h-full rounded-full ${(k.total ?? 0) >= k.target ? "bg-[#1f7a55]" : "bg-accent"}`} style={{ width: `${Math.min(100, ((k.total ?? 0) / k.target) * 100)}%` }} />
                           </span>
-                          <span className="tabular-nums"><span className="font-semibold">{k.total}</span> of {k.target}</span>
+                          {k.total === null ? <span className="text-muted">Not set</span> : <span className="tabular-nums"><span className="font-semibold">{kpiValue(k.kind, k.total)}</span> of {kpiValue(k.kind, k.target)}</span>}
                         </span>
                       ))}
                     </span>

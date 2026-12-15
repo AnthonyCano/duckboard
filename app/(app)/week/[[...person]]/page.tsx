@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
-import { bumpKpi, deleteItem, deleteKpi, saveKpi, setItemDone } from "@/app/actions";
+import { addSeatKpis, bumpKpi, deleteItem, deleteKpi, saveKpi, setItemDone, setKpi } from "@/app/actions";
 import { all, first, getUser, type Person } from "@/lib/db";
-import { execKpis, type ExecKpi } from "@/lib/kpi";
+import { execKpis, type ExecKpi, kpiValue } from "@/lib/kpi";
+import { addsUp, KINDS, SEATS } from "@/lib/seats";
 import { Check, Minus, Plus, X } from "../../../icons";
 import { Avatar } from "../../avatar";
 import { shortDate, termLabel, termOf, termStart, weekOf } from "../../dates";
@@ -42,43 +43,94 @@ function List({ title, items, mine, empty }: { title: string; items: Item[]; min
   );
 }
 
-// Term total against target. Single series: no legend, the numbers sit beside it.
+// Where the KPI stands against its term target. Single series: no legend, the numbers sit beside it.
 function Meter({ k }: { k: ExecKpi }) {
-  const pct = Math.min(100, Math.round((k.total / k.target) * 100));
-  const met = k.total >= k.target;
+  const total = k.total ?? 0;
+  const pct = Math.min(100, Math.round((total / k.target) * 100));
+  const met = total >= k.target;
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-baseline justify-between gap-3">
         <span className="font-medium">{k.name}</span>
         <span className="flex shrink-0 items-center gap-1 text-[13px] text-ink-2 tabular-nums">
           {met && <Check size={14} className="text-ok" />}
-          <span><span className="font-semibold text-ink">{k.total}</span> of {k.target}</span>
+          {k.total === null ? <span className="text-muted">Not set</span> : <span><span className="font-semibold text-ink">{kpiValue(k.kind, k.total)}</span> of {kpiValue(k.kind, k.target)}</span>}
         </span>
       </div>
-      <div className="h-1.5 overflow-hidden rounded-full bg-[#eef0f3]" role="progressbar" aria-label={k.name} aria-valuenow={k.total} aria-valuemin={0} aria-valuemax={k.target}>
+      <div className="h-1.5 overflow-hidden rounded-full bg-[#eef0f3]" role="progressbar" aria-label={k.name} aria-valuenow={total} aria-valuemin={0} aria-valuemax={k.target}>
         <div className={`h-full rounded-full ${met ? "bg-[#1f7a55]" : "bg-accent"}`} style={{ width: `${pct}%` }} />
       </div>
     </div>
   );
 }
 
+// Counts step by one. Dollars and readings are typed: this week's dollars, or where it stands now.
+function KpiInput({ k, mine }: { k: ExecKpi; mine: boolean }) {
+  const label = addsUp(k.kind) ? "This week" : "Now";
+  const value = addsUp(k.kind) ? k.this_week : k.total;
+  if (!mine) {
+    // A reading's value is already on the meter.
+    return addsUp(k.kind) && <div className="flex justify-between text-[13px] text-muted">{label}<span className="font-semibold text-ink tabular-nums">{value === null ? "Not set" : kpiValue(k.kind, value)}</span></div>;
+  }
+  if (k.kind === "count") {
+    return (
+      <div className="flex items-center justify-between text-[13px] text-muted">
+        {label}
+        <span className="flex items-center">
+          <form action={bumpKpi.bind(null, k.id, -1)}>
+            <button aria-label={`One less: ${k.name}`} disabled={!k.this_week} className="btn-icon h-8 w-8 disabled:opacity-40"><Minus /></button>
+          </form>
+          <span className="w-7 text-center font-semibold text-ink tabular-nums" aria-live="polite">{k.this_week}</span>
+          <form action={bumpKpi.bind(null, k.id, 1)}>
+            <button aria-label={`One more: ${k.name}`} className="btn-icon h-8 w-8"><Plus /></button>
+          </form>
+        </span>
+      </div>
+    );
+  }
+  return (
+    <form action={setKpi.bind(null, k.id)} className="flex items-center justify-between gap-2 text-[13px] text-muted">
+      {label}
+      <span className="flex items-center gap-1.5">
+        <span className="flex h-8 w-24 items-center rounded-lg border border-line-strong bg-surface focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/25">
+          {k.kind === "dollars" && <span className="pl-2.5" aria-hidden>$</span>}
+          <input key={value} name="value" type="number" inputMode="numeric" min={0} max={k.kind === "percent" ? 100 : undefined} defaultValue={value ?? ""} required aria-label={`${label}: ${k.name}`} className="h-full w-full min-w-0 border-0 bg-transparent px-2 focus:ring-0 text-right font-semibold text-ink tabular-nums outline-none" />
+          {k.kind === "percent" && <span className="pr-2.5" aria-hidden>%</span>}
+        </span>
+        <button className="btn-secondary h-8 px-3">Save</button>
+      </span>
+    </form>
+  );
+}
+
+const kpiGrid = "grid flex-1 grid-cols-[5rem_minmax(0,1fr)] gap-2 sm:grid-cols-[minmax(0,1fr)_5.5rem_10.5rem_4.5rem]";
+
+function KindSelect({ value, label }: { value?: string; label: string }) {
+  return (
+    <select name="kind" defaultValue={value ?? "count"} aria-label={label}>
+      {Object.entries(KINDS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+    </select>
+  );
+}
+
 function EditKpis({ kpis }: { kpis: ExecKpi[] }) {
   return (
-    <div id="edit-kpis" popover="auto" className="modal">
+    <div id="edit-kpis" popover="auto" className="modal w-[min(46rem,calc(100vw-2rem))]">
       <div className="modal-head">
         <h2 className="text-lg font-bold">Your KPIs</h2>
         <button type="button" popoverTarget="edit-kpis" popoverTargetAction="hide" aria-label="Close" className="btn-icon"><X size={18} /></button>
       </div>
       <div className="modal-body gap-3">
-        <div className="mr-11 grid grid-cols-[minmax(0,1fr)_6rem_4.5rem] gap-2 text-[13px] font-medium text-ink-2">
-          <span>Name</span><span>Term target</span>
+        <div className="mr-11 hidden gap-2 text-[13px] font-medium text-ink-2 sm:grid sm:grid-cols-[minmax(0,1fr)_5.5rem_10.5rem_4.5rem]">
+          <span>Name</span><span>Term target</span><span>Type</span>
         </div>
         {kpis.map((k) => (
           <div key={k.id} className="flex items-center gap-2">
-            <form action={saveKpi.bind(null, k.id)} className="grid flex-1 grid-cols-[minmax(0,1fr)_6rem_4.5rem] gap-2">
-              <input name="name" defaultValue={k.name} required maxLength={80} aria-label="Name" />
+            <form action={saveKpi.bind(null, k.id)} className={kpiGrid}>
+              <input name="name" defaultValue={k.name} required maxLength={80} aria-label="Name" className="col-span-2 sm:col-span-1" />
               <input name="target" type="number" inputMode="numeric" min={1} defaultValue={k.target} required aria-label={`Term target for ${k.name}`} className="tabular-nums" />
-              <button className="btn-secondary px-0">Save</button>
+              <KindSelect value={k.kind} label={`Type for ${k.name}`} />
+              <button className="btn-secondary col-span-2 px-0 sm:col-span-1">Save</button>
             </form>
             <button type="button" popoverTarget={`delete-kpi-${k.id}`} aria-label={`Delete ${k.name}`} className="btn-icon hover:text-danger"><X /></button>
             <div id={`delete-kpi-${k.id}`} popover="auto" className="modal w-[min(26rem,calc(100vw-2rem))]">
@@ -93,10 +145,11 @@ function EditKpis({ kpis }: { kpis: ExecKpi[] }) {
             </div>
           </div>
         ))}
-        <form action={saveKpi.bind(null, null)} className="mr-11 grid grid-cols-[minmax(0,1fr)_6rem_4.5rem] gap-2">
-          <input name="name" required maxLength={80} aria-label="New KPI name" />
+        <form action={saveKpi.bind(null, null)} className={`mr-11 ${kpiGrid}`}>
+          <input name="name" required maxLength={80} aria-label="New KPI name" className="col-span-2 sm:col-span-1" />
           <input name="target" type="number" inputMode="numeric" min={1} required aria-label="New KPI term target" className="tabular-nums" />
-          <button className="btn-primary px-0">Add</button>
+          <KindSelect label="New KPI type" />
+          <button className="btn-primary col-span-2 px-0 sm:col-span-1">Add</button>
         </form>
       </div>
     </div>
@@ -111,8 +164,8 @@ export default async function Week({ params }: PageProps<"/week/[[...person]]">)
   const raw = (await params).person;
   const personId = raw ? Number(raw[0]) : user.id;
   const mine = personId === user.id;
-  const person = mine ? user : await first<Person>(
-    "SELECT u.id, u.email, u.name FROM users u JOIN space_members s ON s.user_id = u.id WHERE u.id = ? AND s.space_id = ? AND s.role = 'exec'",
+  const person = await first<Person & { seat: string | null }>(
+    "SELECT u.id, u.email, u.name, s.seat FROM users u JOIN space_members s ON s.user_id = u.id WHERE u.id = ? AND s.space_id = ? AND s.role = 'exec'",
     personId,
     user.space,
   );
@@ -133,6 +186,8 @@ export default async function Week({ params }: PageProps<"/week/[[...person]]">)
     execKpis(user.space, week, from, personId),
   ]);
   const todo = items.filter((i) => i.week === null);
+  const seat = person.seat ? SEATS[person.seat] : undefined;
+  const missing = seat?.kpis.filter(([n]) => !kpis.some((k) => k.name === n)).length ?? 0;
   const earlier = Object.entries(Object.groupBy(items.filter((i) => i.week && i.week < week), (i) => i.week!));
 
   return (
@@ -140,7 +195,7 @@ export default async function Week({ params }: PageProps<"/week/[[...person]]">)
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {!mine && <Avatar person={person} size={36} />}
         <h1 className="text-2xl leading-10 font-bold text-balance">{mine ? "My week" : `${person.name}’s week`}</h1>
-        <span className="text-muted">Week of {shortDate(week)}</span>
+        <span className="text-muted">{person.seat && `${person.seat} · `}Week of {shortDate(week)}</span>
       </header>
 
       <div className="grid items-start gap-8 md:grid-cols-[minmax(0,1fr)_18rem]">
@@ -154,33 +209,20 @@ export default async function Week({ params }: PageProps<"/week/[[...person]]">)
           <h2 className="flex items-baseline justify-between gap-3 px-4 pt-4 pb-1 text-[15px] font-semibold">
             KPIs<span className="text-[13px] font-normal text-muted">{termLabel(term)}</span>
           </h2>
+          {seat && <p className="border-b border-line px-4 pb-3 text-[13px] text-ink-2">{seat.north}</p>}
           {kpis.length === 0 && <p className="px-4 py-3 text-muted">No KPIs yet</p>}
           {kpis.map((k) => (
             <div key={k.id} className="flex flex-col gap-2.5 border-b border-line px-4 py-3.5">
               <Meter k={k} />
-              {mine ? (
-                <div className="flex items-center justify-between text-[13px] text-muted">
-                  This week
-                  <span className="flex items-center">
-                    <form action={bumpKpi.bind(null, k.id, -1)}>
-                      <button aria-label={`One less: ${k.name}`} disabled={!k.this_week} className="btn-icon h-8 w-8 disabled:opacity-40"><Minus /></button>
-                    </form>
-                    <span className="w-7 text-center font-semibold text-ink tabular-nums" aria-live="polite">{k.this_week}</span>
-                    <form action={bumpKpi.bind(null, k.id, 1)}>
-                      <button aria-label={`One more: ${k.name}`} className="btn-icon h-8 w-8"><Plus /></button>
-                    </form>
-                  </span>
-                </div>
-              ) : (
-                <div className="flex justify-between text-[13px] text-muted">This week<span className="font-semibold text-ink tabular-nums">{k.this_week}</span></div>
-              )}
+              <KpiInput k={k} mine={mine} />
             </div>
           ))}
           {mine && (
-            <>
-              <button type="button" popoverTarget="edit-kpis" className="btn-ghost m-2 self-start">Edit KPIs</button>
+            <div className="flex flex-wrap gap-1 p-2">
+              <button type="button" popoverTarget="edit-kpis" className="btn-ghost">Edit KPIs</button>
+              {missing > 0 && <form action={addSeatKpis}><button className="btn-ghost">Add the {person.seat} KPIs</button></form>}
               <EditKpis kpis={kpis} />
-            </>
+            </div>
           )}
         </aside>
         {earlier.length > 0 && (

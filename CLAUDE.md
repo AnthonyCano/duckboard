@@ -31,3 +31,4 @@ npm run dev                      # open localhost:3000 and enter your name
 - Test the webhook by POSTing to `localhost:3000/api/github/webhook` with an `X-GitHub-Event` header and `X-Hub-Signature-256: sha256=<HMAC-SHA256 of the body with GITHUB_WEBHOOK_SECRET>`.
 - Restart `npm run dev` after changing `.dev.vars`.
 - Keep the README to what the app does and who can do what. No local setup, dev tips or status notes there; those go here.
+- Exec seats, their North Stars and starter KPIs live in `lib/seats.ts`. Every KPI reads higher-is-better. `count` and `dollars` sum the weekly rows in `exec_kpi_counts`; `level` and `percent` use the latest row this term.

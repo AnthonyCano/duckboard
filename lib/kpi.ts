@@ -1,5 +1,6 @@
 import "server-only";
 import { all, first, type User } from "./db";
+import type { KpiKind } from "./seats";
 
 // On time = done no later than the date set when the board was published (original_due_at).
 // Cards without a due date don't count toward on-time numbers.
@@ -89,11 +90,14 @@ export function sum(rows: CardStats[]): CardStats {
 }
 
 // Execs' own KPIs with what they've logged this term and this week. userId null: every exec in the space.
-export type ExecKpi = { id: number; user_id: number; name: string; target: number; total: number; this_week: number };
+export type ExecKpi = { id: number; user_id: number; name: string; target: number; kind: KpiKind; total: number | null; this_week: number };
+// total: the term so far for kinds that add up, else the latest reading this term (null before the first).
 export function execKpis(spaceId: number, week: string, from: string, userId: number | null = null) {
   return all<ExecKpi>(
-    `SELECT k.id, k.user_id, k.name, k.target,
-       COALESCE(SUM(CASE WHEN c.week >= ?3 THEN c.amount END), 0) AS total,
+    `SELECT k.id, k.user_id, k.name, k.target, k.kind,
+       CASE WHEN k.kind IN ('level', 'percent')
+         THEN (SELECT amount FROM exec_kpi_counts WHERE kpi_id = k.id AND week >= ?3 ORDER BY week DESC LIMIT 1)
+         ELSE COALESCE(SUM(CASE WHEN c.week >= ?3 THEN c.amount END), 0) END AS total,
        COALESCE(SUM(CASE WHEN c.week = ?2 THEN c.amount END), 0) AS this_week
      FROM exec_kpis k LEFT JOIN exec_kpi_counts c ON c.kpi_id = k.id
      WHERE k.space_id = ?1 AND (?4 IS NULL OR k.user_id = ?4)
@@ -104,3 +108,6 @@ export function execKpis(spaceId: number, week: string, from: string, userId: nu
     userId,
   );
 }
+
+export const kpiValue = (kind: KpiKind, n: number) =>
+  kind === "dollars" ? `$${n.toLocaleString("en-US")}` : kind === "percent" ? `${n}%` : n.toLocaleString("en-US");
