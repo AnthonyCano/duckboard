@@ -55,6 +55,6 @@ export function sqlToWall(sql: string) {
 }
 
 const dueFmt = new Intl.DateTimeFormat("en-US", { timeZone: TZ, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-// "Dec 15, 5 PM" / "Dec 15, 5:30 PM"
-export const dueLabel = (sql: string) => dueFmt.format(fromSql(sql)).replace(":00", "");
+// "Dec 15, 5 PM" / "Dec 15, 5:30 PM" / "Dec 15" when due at the end of the day (11:59 PM)
+export const dueLabel = (sql: string) => dueFmt.format(fromSql(sql)).replace(/, 11:59\sPM$/, "").replace(":00", "");
 export const whenLabel = (sql: string) => dueFmt.format(fromSql(sql));

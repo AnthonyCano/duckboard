@@ -60,7 +60,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
   const deliverables = project.deliverables?.split("\n").filter((d) => d.trim()) ?? [];
 
   return (
-    <div className="flex flex-1 flex-col" style={{ background: project.color }}>
+    <div className="flex flex-1 flex-col md:h-dvh md:flex-none" style={{ background: project.color }}>
       {project.space_id !== user.space && <FollowSpace space={project.space_id} />}
       <header className="flex flex-wrap items-center gap-3 bg-black/20 px-5 py-3.5 text-white">
         <h1 className="text-xl font-bold">{project.name}</h1>

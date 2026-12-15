@@ -92,8 +92,9 @@ export default async function Person({ params }: PageProps<"/people/[id]">) {
   const now = termOf();
   const inTerm = (t: number) => sum(projects.filter((p) => p.term === t));
   const [thisTerm, lastTerm] = [inTerm(now), inTerm(prevTerm(now))];
-  const total = sum(projects);
-  const overall = rate(total);
+  // The tiles show this term, matching their "vs last term" line; all terms if nothing this term.
+  const current = thisTerm.cards > 0;
+  const shown = current ? thisTerm : sum(projects);
   const [rNow, rLast] = [rate(thisTerm), rate(lastTerm)];
 
   const projectCell = (p: (typeof projects)[number]) => (
@@ -128,11 +129,11 @@ export default async function Person({ params }: PageProps<"/people/[id]">) {
       </header>
 
       <dl className="grid gap-4 sm:grid-cols-3">
-        <Tile label="On-time rate" value={pct(overall)}>
-          <Delta value={rNow !== null && rLast !== null ? Math.round((rNow - rLast) * 100) : null} unit=" pts" />
+        <Tile label="On-time rate" value={pct(rate(shown))}>
+          {current ? <Delta value={rNow !== null && rLast !== null ? Math.round((rNow - rLast) * 100) : null} unit=" pts" /> : projects.length > 0 && <span className="text-muted">All terms</span>}
         </Tile>
-        <Tile label="Cards done" value={total.done}>
-          {(thisTerm.cards > 0 || lastTerm.cards > 0) && <Delta value={thisTerm.done - lastTerm.done} unit="" />}
+        <Tile label="Cards done" value={shown.done}>
+          {current ? <Delta value={thisTerm.done - lastTerm.done} unit="" /> : projects.length > 0 && <span className="text-muted">All terms</span>}
         </Tile>
         <Tile label="Projects led" value={led.length}>
           <span className="text-muted">of {projects.length} {projects.length === 1 ? "project" : "projects"}</span>

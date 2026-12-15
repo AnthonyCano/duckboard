@@ -28,7 +28,7 @@ const byPosition = (a: Task, b: Task) => a.position - b.position;
 
 const pill = (on: boolean) =>
   `h-[30px] rounded-full px-3 text-[13px] transition-colors duration-150 ${on ? "bg-white font-semibold text-ink" : "bg-white/20 text-white hover:bg-white/30"}`;
-const chip = "rounded-md px-[7px] py-0.5";
+const chip = "rounded-md px-[7px] py-0.5 whitespace-nowrap";
 
 export function Board({ projectId, projectName, tasks, members, sprints, canManage, isExec, published, locked, me, initialCard }: {
   projectId: number;
@@ -114,11 +114,11 @@ export function Board({ projectId, projectName, tasks, members, sprints, canMana
       </div>
 
       <DragDropContext onDragEnd={onDragEnd}>
-        <div className="flex flex-1 items-start gap-3 overflow-x-auto px-5 pt-4 pb-6">
+        <div className="flex min-h-0 flex-1 items-start gap-3 overflow-x-auto px-5 pt-4 pb-6">
           {LISTS.map(([status, label]) => {
             const cards = listOf(status);
             return (
-              <section key={status} aria-label={label} className="flex w-[272px] shrink-0 flex-col rounded-xl bg-list p-2.5">
+              <section key={status} aria-label={label} className="flex max-h-[75dvh] w-[272px] shrink-0 flex-col rounded-xl bg-list p-2.5 md:max-h-full">
                 <h2 className="flex items-center justify-between px-1.5 pt-0.5 pb-2 font-semibold">
                   {label}<span className="text-xs font-normal text-muted tabular-nums">{cards.length}</span>
                 </h2>
@@ -127,7 +127,7 @@ export function Board({ projectId, projectName, tasks, members, sprints, canMana
                     <ol
                       ref={drop.innerRef}
                       {...drop.droppableProps}
-                      className={`-mx-1 min-h-2 rounded-lg px-1 transition-colors duration-150 ${over.isDraggingOver ? "bg-black/5" : ""}`}
+                      className={`-mx-1 min-h-2 overflow-y-auto rounded-lg px-1 [scrollbar-width:thin] transition-colors duration-150 ${over.isDraggingOver ? "bg-black/5" : ""}`}
                     >
                       {cards.map((t, index) => {
                         const assignee = t.assignee_id ? memberById.get(t.assignee_id) : undefined;
