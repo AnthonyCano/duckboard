@@ -26,7 +26,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const spaces = SPACES.filter((s) => user.roles[s.id]);
 
   return (
-    <div className="flex flex-1 flex-col md:flex-row">
+    <div className="flex flex-1 flex-col md:flex-row md:has-[[data-board]]:w-max md:has-[[data-board]]:min-w-full">
       <a href="#main" className="sr-only z-50 rounded-lg bg-accent px-4 py-2 font-semibold text-white focus:not-sr-only focus:fixed focus:top-3 focus:left-3">Skip to content</a>
       <NavShell brand={
         <span className="flex items-center gap-2.5 px-1.5">
@@ -79,7 +79,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </div>
         </div>
       </NavShell>
-      <main id="main" tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">{children}</main>
+      <main id="main" className="flex min-w-0 flex-1 flex-col">{children}</main>
     </div>
   );
 }

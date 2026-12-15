@@ -10,7 +10,7 @@ export function NavShell({ brand, children }: { brand: React.ReactNode; children
   const [openOn, setOpenOn] = useState<string | null>(null);
   const open = openOn === path;
   return (
-    <nav aria-label="Workspace" className="flex w-full flex-col gap-6 border-b border-line bg-surface px-3.5 py-3 md:sticky md:top-0 md:h-screen md:w-64 md:shrink-0 md:overflow-y-auto md:border-r md:border-b-0 md:py-5">
+    <nav aria-label="Workspace" className="flex w-full flex-col gap-6 border-b border-line bg-surface px-3.5 py-3 md:sticky md:top-0 md:left-0 md:z-10 md:h-screen md:w-64 md:shrink-0 md:overflow-y-auto md:border-r md:border-b-0 md:py-5">
       <div className="flex items-center justify-between gap-2.5">
         {brand}
         <button

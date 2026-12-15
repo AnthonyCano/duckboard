@@ -59,10 +59,12 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
   const sow = project.sow_name ? { name: project.sow_name, size: project.sow_size ?? 0 } : null;
   const deliverables = project.deliverables?.split("\n").filter((d) => d.trim()) ?? [];
 
+  // data-board: the page scrolls sideways (the layout widens to fit) so lists can scroll on their own.
+  // The drag library supports one scrolling area plus the page, not a scrolling board around scrolling lists.
   return (
-    <div className="flex flex-1 flex-col md:h-dvh md:flex-none" style={{ background: project.color }}>
+    <div data-board className="flex flex-1 flex-col md:h-dvh md:flex-none" style={{ background: project.color }}>
       {project.space_id !== user.space && <FollowSpace space={project.space_id} />}
-      <header className="flex flex-wrap items-center gap-3 bg-black/20 px-5 py-3.5 text-white">
+      <header className="flex flex-wrap items-center gap-3 bg-black/20 px-5 py-3.5 text-white md:sticky md:left-64 md:w-[calc(100vw-16rem)]">
         <h1 className="text-xl font-bold">{project.name}</h1>
         <span className="rounded-md bg-white/20 px-2 py-0.5 text-xs">{project.org}</span>
         {project.term && <span className="rounded-md bg-white/20 px-2 py-0.5 text-xs">{termLabel(project.term)}</span>}
