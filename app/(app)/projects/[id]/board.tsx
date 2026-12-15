@@ -4,7 +4,7 @@ import { useEffect, useOptimistic, useRef, useState, useTransition } from "react
 import { DragDropContext, Draggable, Droppable, type DropResult } from "@hello-pangea/dnd";
 import { type Activity, addComment, cardActivity, createTask, deleteComment, deleteTask, editComment, linkPull, pullRequests, setDue, unlinkPull, updateTask } from "@/app/actions";
 import type { Person, Sprint, Status } from "@/lib/db";
-import { Calendar, Check, Clock, Lines, Message, Plus, Pull, X } from "../../../icons";
+import { Calendar, Check, ChevronDown, Clock, Lines, Message, Plus, Pull, Users, X } from "../../../icons";
 import { Avatar } from "../../avatar";
 import { CopyButton } from "../../copy-button";
 import { dueLabel, nowSql, sprintLabel, sqlToWall, whenLabel } from "../../dates";
@@ -30,6 +30,54 @@ const pill = (on: boolean) =>
   `h-[30px] rounded-full px-3 text-[13px] transition-colors duration-150 ${on ? "bg-white font-semibold text-ink" : "bg-white/20 text-white hover:bg-white/30"}`;
 const chip = "rounded-md px-[7px] py-0.5 whitespace-nowrap";
 
+type Who = "all" | "none" | number;
+
+// Whose cards the board shows: a button that names the current choice and opens a list of people.
+function WhoFilter({ who, setWho, members, me }: { who: Who; setWho: (w: Who) => void; members: Person[]; me: number }) {
+  const [open, setOpen] = useState(false);
+  const mine = members.find((m) => m.id === me);
+  const others = members.filter((m) => m.id !== me);
+  const nameOf = (id: number) => members.find((m) => m.id === id)?.name ?? "Someone";
+  const label = who === "all" ? "Everyone’s cards" : who === "none" ? "Unassigned cards" : who === me ? "My cards" : `${nameOf(who)}’s cards`;
+  const options: { value: Who; label: string; person?: Person }[] = [
+    { value: "all", label: "Everyone’s cards" },
+    ...(mine ? [{ value: me, label: "My cards", person: mine }] : []),
+    ...others.map((m) => ({ value: m.id, label: m.name ?? m.email, person: m })),
+    { value: "none", label: "Unassigned cards" },
+  ];
+  return (
+    <div
+      className="relative"
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOpen(false)}
+      onKeyDown={(e) => e.key === "Escape" && open && (e.stopPropagation(), setOpen(false))}
+    >
+      <button type="button" aria-expanded={open} aria-haspopup="listbox" onClick={() => setOpen(!open)} className={`${pill(who !== "all")} inline-flex items-center gap-1.5`}>
+        {typeof who === "number" && <Avatar person={members.find((m) => m.id === who) ?? { id: who, name: nameOf(who), email: "" }} size={20} />}
+        {label}
+        <ChevronDown size={14} />
+      </button>
+      {open && (
+        <ul role="listbox" aria-label="Show cards for" className="enter absolute top-full left-0 mt-1.5 max-h-80 w-60 overflow-y-auto rounded-xl border border-line bg-surface p-1.5 text-sm text-ink shadow-[0_12px_28px_rgba(9,30,66,0.22)]">
+          {options.map((o) => (
+            <li key={String(o.value)} role="option" aria-selected={who === o.value}>
+              <button
+                type="button"
+                autoFocus={who === o.value}
+                onClick={() => (setWho(o.value), setOpen(false))}
+                className="flex h-9 w-full items-center gap-2.5 rounded-lg px-2 text-left hover:bg-bg focus-visible:bg-accent-soft focus-visible:outline-none"
+              >
+                {o.person ? <Avatar person={o.person} size={24} /> : <span className="grid h-6 w-6 place-items-center rounded-full bg-list text-muted"><Users size={14} /></span>}
+                <span className="flex-1 truncate">{o.label}</span>
+                {who === o.value && <Check className="text-accent" />}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function Board({ projectId, projectName, tasks, members, sprints, canManage, isExec, published, locked, me, initialCard }: {
   projectId: number;
   projectName: string;
@@ -50,7 +98,7 @@ export function Board({ projectId, projectName, tasks, members, sprints, canMana
   );
   const [openId, setOpenId] = useState<number | null>(initialCard);
   const [picked, setSprint] = useState<"all" | "none" | number>("all");
-  const [who, setWho] = useState<"all" | "none" | number>("all");
+  const [who, setWho] = useState<Who>("all");
   const sprintById = new Map(sprints.map((s) => [s.id, s]));
   const memberById = new Map(members.map((m) => [m.id, m]));
   // Backlog only means something once the board has sprints; a deleted sprint falls back to All.
@@ -88,7 +136,7 @@ export function Board({ projectId, projectName, tasks, members, sprints, canMana
   return (
     <>
       {/* Header rows stay in view at the visible width (viewport minus the sidebar) when the page scrolls sideways. */}
-      <div className="flex flex-wrap items-center gap-2 px-5 pt-3 text-[13px] text-white md:sticky md:left-64 md:w-[calc(100vw-16rem)]">
+      <div className="relative z-20 flex flex-wrap items-center gap-2 px-5 pt-3 text-[13px] text-white md:sticky md:left-64 md:w-[calc(100vw-16rem)]">
         <span className="opacity-85">Sprint</span>
         <button className={pill(sprint === "all")} onClick={() => setSprint("all")} aria-pressed={sprint === "all"}>All</button>
         {sprints.map((s) => (
@@ -100,18 +148,7 @@ export function Board({ projectId, projectName, tasks, members, sprints, canMana
           <button className={pill(sprint === "none")} onClick={() => setSprint("none")} aria-pressed={sprint === "none"}>Backlog</button>
         )}
         <span className="mx-1.5 h-5 w-px bg-white/35" aria-hidden />
-        <label className="flex items-center gap-2">
-          <span className="opacity-85">Assignee</span>
-          <select
-            value={String(who)}
-            onChange={(e) => setWho(e.target.value === "all" || e.target.value === "none" ? e.target.value : Number(e.target.value))}
-            className={`${pill(who !== "all")} h-[30px] border-0 bg-none pr-3 [&>option]:text-ink`}
-          >
-            <option value="all">Everyone</option>
-            {members.map((m) => <option key={m.id} value={m.id}>{m.name ?? m.email}</option>)}
-            <option value="none">Unassigned</option>
-          </select>
-        </label>
+        <WhoFilter who={who} setWho={setWho} members={members} me={me} />
       </div>
 
       <DragDropContext onDragEnd={onDragEnd}>

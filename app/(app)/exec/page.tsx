@@ -132,14 +132,14 @@ export default async function Exec() {
                 ) : (
                   <span className="flex items-center gap-1">
                     <RoleSelect key={p.role} userId={p.id} name={p.name} role={p.role} />
-                    <button popoverTarget={`remove-${p.id}`} className="btn-icon h-8 w-8 hover:text-danger" aria-label={`Remove ${p.name} from ${spaceName(user.space)}`}><X /></button>
+                    <button type="button" popoverTarget={`remove-${p.id}`} className="btn-icon h-8 w-8 hover:text-danger" aria-label={`Remove ${p.name} from ${spaceName(user.space)}`}><X /></button>
                     <div id={`remove-${p.id}`} popover="auto" className="modal w-[min(26rem,calc(100vw-2rem))]">
                       <div className="modal-body">
                         <h2 className="text-lg font-bold text-balance">Remove {p.name} from {spaceName(user.space)}?</h2>
                         <p className="text-ink-2">They come off every team here and their open cards become unassigned. Their history stays.</p>
                       </div>
                       <div className="modal-foot">
-                        <button popoverTarget={`remove-${p.id}`} popoverTargetAction="hide" className="btn-secondary">Cancel</button>
+                        <button type="button" popoverTarget={`remove-${p.id}`} popoverTargetAction="hide" className="btn-secondary">Cancel</button>
                         <form action={setRole.bind(null, p.id, null)}><button className="btn-danger">Remove</button></form>
                       </div>
                     </div>

@@ -19,7 +19,7 @@ function ModalHead({ id, title }: { id: string; title: string }) {
   return (
     <div className="modal-head">
       <h2 className="text-lg font-bold">{title}</h2>
-      <button popoverTarget={id} popoverTargetAction="hide" aria-label="Close" className="btn-icon"><X size={18} /></button>
+      <button type="button" popoverTarget={id} popoverTargetAction="hide" aria-label="Close" className="btn-icon"><X size={18} /></button>
     </div>
   );
 }
@@ -71,18 +71,10 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
         {draft && <span className="badge-draft">Draft</span>}
         {locked && <span className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-0.5 text-xs font-semibold text-ink"><Lock size={12} />Closed</span>}
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <div className="flex -space-x-1.5">
-            {members.slice(0, 6).map((m) => (
-              <span key={m.id} className="rounded-full ring-2 ring-black/20"><Avatar person={m} size={30} /></span>
-            ))}
-            {members.length > 6 && (
-              <span className="grid h-[30px] w-[30px] place-items-center rounded-full bg-white/30 text-xs font-semibold ring-2 ring-black/20">+{members.length - 6}</span>
-            )}
-          </div>
-          <button popoverTarget="brief" className={headerBtn}><File />Project brief</button>
-          {isExec && !locked && <button popoverTarget="team" className={headerBtn}><Users />Team</button>}
-          {canManage && !locked && <button popoverTarget="sprints" className={headerBtn}><Calendar />Sprints</button>}
-          <button popoverTarget="menu" className={`${headerBtn} w-[34px] justify-center px-0`} aria-label={canManage ? "Board settings" : "Workload"}><More size={18} /></button>
+          <button type="button" popoverTarget="brief" className={headerBtn}><File />Project brief</button>
+          {isExec && !locked && <button type="button" popoverTarget="team" className={headerBtn}><Users />Team</button>}
+          {canManage && !locked && <button type="button" popoverTarget="sprints" className={headerBtn}><Calendar />Sprints</button>}
+          <button type="button" popoverTarget="menu" className={`${headerBtn} w-[34px] justify-center px-0`} aria-label={canManage ? "Board settings" : "Workload"}><More size={18} /></button>
           {draft && canManage && !locked && (
             <form action={publishProject.bind(null, id)}>
               <button className="h-[34px] rounded-lg bg-white px-3.5 font-bold text-accent hover:bg-accent-soft">Publish to team</button>
@@ -255,7 +247,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
             {locked ? (
               <form action={setClosed.bind(null, id, false)}><button className="btn-secondary">Reopen project</button></form>
             ) : (
-              <button popoverTarget="close-project" className="btn-danger">Close project</button>
+              <button type="button" popoverTarget="close-project" className="btn-danger">Close project</button>
             )}
           </div>
         )}
@@ -268,7 +260,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
             <p className="text-ink-2">The board becomes read-only and its numbers count as final. You can reopen it later.</p>
           </div>
           <div className="modal-foot">
-            <button popoverTarget="close-project" popoverTargetAction="hide" className="btn-secondary">Cancel</button>
+            <button type="button" popoverTarget="close-project" popoverTargetAction="hide" className="btn-secondary">Cancel</button>
             <form action={setClosed.bind(null, id, true)}><button className="btn-danger">Close project</button></form>
           </div>
         </div>

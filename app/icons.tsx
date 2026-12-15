@@ -38,3 +38,4 @@ export const Repeat = icon(<><path d="m17 2 4 4-4 4" /><path d="M3 11v-1a4 4 0 0
 export const Person = icon(<><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></>);
 export const Star = icon(<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.5 2.9 1-6.1L3.2 9.5l6.1-.9z" />);
 export const Menu = icon(<><path d="M4 6h16" /><path d="M4 12h16" /><path d="M4 18h16" /></>);
+export const ChevronDown = icon(<path d="m6 9 6 6 6-6" />);

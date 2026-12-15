@@ -44,7 +44,7 @@ export function NewProject({ people, orgs, colors }: { people: Person[]; orgs: s
 
   return (
     <>
-      <button popoverTarget="assign-project" className="btn-primary">
+      <button type="button" popoverTarget="assign-project" className="btn-primary">
         <Plus />Assign project
       </button>
       <div id="assign-project" popover="auto" className="modal">
