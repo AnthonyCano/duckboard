@@ -318,7 +318,7 @@ function CardDialog({ task, projectName, members, sprints, canManage, isExec, pu
               className="-ml-2 h-auto w-[calc(100%+0.5rem)] border-transparent px-2 py-1 text-xl font-bold hover:border-line-strong disabled:bg-transparent"
             />
             <p className="text-[13px] text-muted">
-              <CopyButton text={`DB-${task.id}`} label={`Copy card number DB-${task.id}`} className="-ml-1.5 rounded-md px-1.5 py-0.5 font-semibold text-ink-2 tabular-nums hover:bg-list">DB-{task.id}</CopyButton>
+              <CopyButton text={`DB-${task.id}`} label={`Copy card number DB-${task.id}`} className="-mx-1.5 rounded-md px-1.5 py-0.5 font-semibold text-ink-2 tabular-nums hover:bg-list">DB-{task.id}</CopyButton>
               {" · "}{projectName} · <span className="font-semibold text-ink-2">{label}</span>
             </p>
           </div>
@@ -374,7 +374,7 @@ function CardDialog({ task, projectName, members, sprints, canManage, isExec, pu
               <button
                 type="button"
                 className="btn-danger mr-auto px-3"
-                onClick={() => confirm(`Delete "${task.title}"?`) && start(async () => {
+                onClick={() => confirm(`Delete “${task.title}”?`) && start(async () => {
                   await deleteTask(task.id);
                   close();
                 })}

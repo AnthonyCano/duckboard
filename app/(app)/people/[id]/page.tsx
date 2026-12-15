@@ -28,7 +28,7 @@ function Tile({ label, value, children }: { label: string; value: string | numbe
   return (
     <div className="card flex flex-col gap-1 p-5">
       <dt className="text-[13px] text-muted">{label}</dt>
-      <dd className="text-[32px] leading-10 font-semibold">{value}</dd>
+      <dd className="text-[32px] leading-10 font-semibold tabular-nums">{value}</dd>
       <dd className="text-[13px] empty:hidden">{children}</dd>
     </div>
   );
@@ -41,11 +41,11 @@ function ReviewBlock({ title, reviews }: { title: string; reviews: Review[] }) {
   return (
     <section className="flex flex-col gap-3.5">
       <h2 className="text-[15px] font-semibold">{title} <span className="font-normal text-muted">· {reviews.length} {reviews.length === 1 ? "review" : "reviews"}</span></h2>
-      <div className="card grid divide-y divide-line sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+      <div className="card grid grid-cols-2 gap-px overflow-hidden bg-line sm:grid-cols-4">
         {CRITERIA.map(([k, label]) => (
-          <div key={k} className="flex flex-col gap-1 p-4">
+          <div key={k} className="flex flex-col gap-1 bg-surface p-4">
             <span className="text-[13px] text-muted">{label}</span>
-            <span className="text-2xl font-semibold">{avg(k).toFixed(1)}<span className="text-sm font-normal text-muted"> / 5</span></span>
+            <span className="text-2xl font-semibold tabular-nums">{avg(k).toFixed(1)}<span className="text-sm font-normal text-muted"> / 5</span></span>
           </div>
         ))}
       </div>

@@ -17,7 +17,8 @@ export type ReviewSlot = {
   reviewee_id: number; name: string; email: string; is_lead: number;
 } & { [K in Criterion]: number | null } & { note: string | null };
 
-// Everyone the user should review: their teammates on closed Tech Team projects, lead included.
+// Everyone the user should review: their teammates on closed Tech Team projects, lead included,
+// with the ones still to do first.
 export function reviewSlots(userId: number) {
   return all<ReviewSlot>(
     `SELECT p.id AS project_id, p.name AS project, p.term, p.color,
@@ -29,7 +30,7 @@ export function reviewSlots(userId: number) {
      JOIN users u ON u.id = them.user_id
      LEFT JOIN reviews r ON r.project_id = p.id AND r.reviewer_id = me.user_id AND r.reviewee_id = u.id
      WHERE me.user_id = ?1
-     ORDER BY p.closed_at DESC, p.id, them.role = 'lead' DESC, u.name COLLATE NOCASE`,
+     ORDER BY p.closed_at DESC, p.id, r.delivery IS NOT NULL, them.role = 'lead' DESC, u.name COLLATE NOCASE`,
     userId,
     REVIEW_SPACE,
   );

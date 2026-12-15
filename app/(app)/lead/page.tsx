@@ -17,7 +17,7 @@ export default async function Leading() {
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-7 md:px-12">
       <h1 className="text-2xl leading-10 font-bold text-balance">Leading</h1>
-      {projects.length === 0 && <p className="text-muted">You don&apos;t lead any projects.</p>}
+      {projects.length === 0 && <p className="text-muted">You don’t lead any projects.</p>}
       {projects.map((p) => (
         <section key={p.id} className="card overflow-hidden">
           <div className="flex flex-col gap-3 border-b border-line p-4">

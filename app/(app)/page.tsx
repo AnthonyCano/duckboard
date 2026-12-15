@@ -59,7 +59,7 @@ export default async function Boards() {
             })}
           </ul>
         ) : (
-          <EmptyState kind="boards" compact title={user.is_exec ? "No projects have been assigned yet" : "You haven't been assigned a project yet"} />
+          <EmptyState kind="boards" compact title={user.is_exec ? "No projects have been assigned yet" : "You haven’t been assigned a project yet"} />
         )}
       </section>
 

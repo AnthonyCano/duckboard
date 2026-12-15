@@ -24,10 +24,20 @@
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+html {
+  color-scheme: light;
+  -webkit-tap-highlight-color: transparent;
+}
 body {
   background: var(--color-bg);
   color: var(--color-ink);
 }
+/* Keyboard focus is always visible; mouse clicks don't draw it. */
+:where(a, button, summary, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+:where(a, button, input, select, textarea, label, summary) { touch-action: manipulation; }
 
 @layer base {
   input:not([type="checkbox"], [type="radio"], [type="file"]),
@@ -61,7 +71,7 @@ body {
   .card { @apply rounded-xl border border-line bg-surface; }
   .badge-draft { @apply rounded-md bg-draft px-2 py-0.5 text-xs font-semibold text-draft-ink; }
   /* Native popover / <dialog> styled as a modal. */
-  .modal { @apply m-auto w-[min(36rem,calc(100vw-2rem))] rounded-2xl bg-surface p-0 text-ink shadow-[0_20px_48px_rgba(9,30,66,0.25)]; }
+  .modal { @apply m-auto w-[min(36rem,calc(100vw-2rem))] rounded-2xl bg-surface p-0 text-ink shadow-[0_20px_48px_rgba(9,30,66,0.25)] overscroll-contain; }
   .modal::backdrop { background: rgb(22 32 46 / 0.45); }
 
   /* Modals and popovers rise in and fade out; the backdrop fades with them. */

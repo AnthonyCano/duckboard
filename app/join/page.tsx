@@ -53,7 +53,7 @@ export default async function Join({ searchParams }: PageProps<"/join">) {
           </form>
         ) : (
           <>
-            <h1 className="text-xl font-bold">You&apos;re not on the team yet</h1>
+            <h1 className="text-xl font-bold">You’re not on the team yet</h1>
             <p className="text-muted">Signed in as {email}. Ask an exec for an invite link.</p>
           </>
         )}

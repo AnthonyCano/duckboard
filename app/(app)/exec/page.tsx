@@ -7,6 +7,7 @@ import { Copy, X } from "../../icons";
 import { Avatar } from "../avatar";
 import { CopyButton } from "../copy-button";
 import { NewProject } from "../new-project";
+import { RoleSelect } from "./role-select";
 import { termLabel } from "../dates";
 import { Progress } from "../progress";
 
@@ -80,7 +81,7 @@ export default async function Exec() {
       <section className="flex flex-col gap-3.5">
       <h2 className="text-[15px] font-semibold">Projects</h2>
       <div className="card overflow-x-auto">
-      <table>
+      <table className="whitespace-nowrap">
         <thead><tr><th>Project</th><th>Term</th><th>Org</th><th>Lead</th><th>Status</th><th className="w-48">Progress</th><th>Done 7d</th></tr></thead>
         <tbody>
           {projects.map((p) => (
@@ -106,7 +107,7 @@ export default async function Exec() {
       <section className="flex flex-col gap-3.5">
       <h2 className="text-[15px] font-semibold">People</h2>
       <div className="card overflow-x-auto">
-      <table>
+      <table className="whitespace-nowrap">
         <thead><tr><th>Person</th><th>Active projects</th><th>Open</th><th>Done</th><th>Done 7d</th><th>Overdue</th><th>Role</th></tr></thead>
         <tbody>
           {team.map((p) => (
@@ -127,12 +128,10 @@ export default async function Exec() {
               <td className={`tabular-nums ${p.overdue ? "text-danger font-semibold" : ""}`}>{p.overdue}</td>
               <td>
                 {p.id === user.id ? (
-                  <span className="text-muted capitalize">{p.role}</span>
+                  <span className="pl-2.5 text-ink-2 capitalize">{p.role}</span>
                 ) : (
                   <span className="flex items-center gap-1">
-                    <form action={setRole.bind(null, p.id, p.role === "exec" ? "member" : "exec")}>
-                      <button className="btn-secondary btn-sm whitespace-nowrap">{p.role === "exec" ? "Make member" : "Make exec"}</button>
-                    </form>
+                    <RoleSelect key={p.role} userId={p.id} name={p.name} role={p.role} />
                     <button popoverTarget={`remove-${p.id}`} className="btn-icon h-8 w-8 hover:text-danger" aria-label={`Remove ${p.name} from ${spaceName(user.space)}`}><X /></button>
                     <div id={`remove-${p.id}`} popover="auto" className="modal w-[min(26rem,calc(100vw-2rem))]">
                       <div className="modal-body">

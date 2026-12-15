@@ -116,14 +116,14 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
           </dl>
           <section className="field">
             <h3>Scope of work</h3>
+            {project.scope && <p className="font-normal whitespace-pre-wrap">{project.scope}</p>}
             {canManage ? (
               <SowUpload projectId={id} file={sow} />
             ) : sow ? (
               <SowFile name={sow.name} size={sow.size} href={`/projects/${id}/sow`} />
             ) : (
-              <p className="font-normal text-muted">No SOW uploaded.</p>
+              !project.scope && <p className="font-normal text-muted">No SOW uploaded</p>
             )}
-            {project.scope && <p className="font-normal whitespace-pre-wrap">{project.scope}</p>}
           </section>
           {deliverables.length > 0 && (
             <section className="field">
@@ -139,7 +139,8 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
           <form action={setTeam.bind(null, id)}>
             <ModalHead id="team" title="Team" />
             <ul className="max-h-[60vh] overflow-y-auto px-3 py-3">
-              {directory.map((p) => (
+              {/* The current team first, lead on top, so the exec sees who's on it without scrolling. */}
+              {[...directory].sort((a, b) => Number(b.id === project.lead_id) - Number(a.id === project.lead_id) || Number(memberIds.has(b.id)) - Number(memberIds.has(a.id))).map((p) => (
                 <li key={p.id}>
                   <label className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-2 hover:bg-bg">
                     <input

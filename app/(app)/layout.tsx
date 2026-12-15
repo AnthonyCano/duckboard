@@ -4,6 +4,7 @@ import { REVIEW_SPACE, reviewSlots } from "@/lib/reviews";
 import { Bell, Chart, CheckSquare, Flag, Grid, Logo, Person, Star } from "../icons";
 import { Avatar } from "./avatar";
 import { NavLink } from "./nav-link";
+import { NavShell } from "./nav-shell";
 
 // Everything in (app) requires an onboarded user; getUser() sends everyone else to /join.
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -26,11 +27,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="flex flex-1 flex-col md:flex-row">
-      <nav aria-label="Workspace" className="flex w-full flex-col gap-6 border-b border-line bg-surface px-3.5 py-5 md:sticky md:top-0 md:h-screen md:w-64 md:shrink-0 md:overflow-y-auto md:border-r md:border-b-0">
-        <div className="flex items-center gap-2.5 px-1.5">
+      <a href="#main" className="sr-only z-50 rounded-lg bg-accent px-4 py-2 font-semibold text-white focus:not-sr-only focus:fixed focus:top-3 focus:left-3">Skip to content</a>
+      <NavShell brand={
+        <span className="flex items-center gap-2.5 px-1.5">
           <span className="grid h-8 w-8 place-items-center rounded-lg bg-accent text-white"><Logo size={18} /></span>
           <span className="text-[15px] font-bold">duckboard</span>
-        </div>
+        </span>
+      }>
 
         {spaces.length > 1 && (
           <div role="group" aria-label="Space" className="grid grid-cols-2 gap-1 rounded-lg bg-list p-1">
@@ -75,8 +78,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <div className="truncate text-xs text-muted">{user.is_exec ? "Exec" : "Member"}</div>
           </div>
         </div>
-      </nav>
-      <main className="flex min-w-0 flex-1 flex-col">{children}</main>
+      </NavShell>
+      <main id="main" tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">{children}</main>
     </div>
   );
 }

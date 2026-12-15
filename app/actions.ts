@@ -156,7 +156,7 @@ export async function deleteInvite(code: string) {
 // Change someone's role in the current space, or remove them from it (null).
 export async function setRole(userId: number, role: Role | null) {
   const me = await requireExec();
-  if (userId === me.id) throw new Error("You can't change your own role");
+  if (userId === me.id) throw new Error("You can’t change your own role");
   if (role && !ROLES.includes(role)) throw new Error("Bad role");
   if (role) {
     await run("UPDATE space_members SET role = ? WHERE space_id = ? AND user_id = ?", role, me.space, userId);
@@ -224,7 +224,7 @@ export async function createProject(form: FormData) {
     await run("INSERT INTO tasks (project_id, title, position) VALUES (?, ?, ?)", project.id, title.slice(0, 500), i + 1);
   }
   if (leadId !== me.id) {
-    await notify([leadId], project.id, `You've been assigned to lead "${name}". Set up sprints and cards, then publish.`);
+    await notify([leadId], project.id, `You’ve been assigned to lead “${name}”. Set up sprints and cards, then publish.`);
   }
   revalidatePath("/", "layout"); // sidebar board list
   redirect(`/projects/${project.id}`);
@@ -240,7 +240,7 @@ export async function setLead(projectId: number, form: FormData) {
   if (project.lead_id) await setProjectRole(projectId, project.lead_id, "member");
   await setProjectRole(projectId, leadId, "lead");
   await run("UPDATE projects SET lead_id = ? WHERE id = ?", leadId, projectId);
-  await notify([leadId], projectId, `You're now the lead of "${project.name}".`);
+  await notify([leadId], projectId, `You’re now the lead of “${project.name}”.`);
   revalidatePath("/", "layout");
 }
 
@@ -269,7 +269,7 @@ export async function setTeam(projectId: number, form: FormData) {
   }
   for (const id of added) await setProjectRole(projectId, id, "member");
   // Before publishing, the team hears nothing; publishing notifies everyone at once.
-  if (project.published_at) await notify(added, projectId, `You've been added to "${project.name}".`);
+  if (project.published_at) await notify(added, projectId, `You’ve been added to “${project.name}”.`);
   revalidatePath("/", "layout");
 }
 
@@ -282,7 +282,7 @@ export async function publishProject(projectId: number) {
     projectId,
     user.id,
   );
-  await notify(team.map((m) => m.user_id), projectId, `"${project.name}" is live. Check the board for your cards.`);
+  await notify(team.map((m) => m.user_id), projectId, `“${project.name}” is live. Check the board for your cards.`);
   revalidatePath("/", "layout");
 }
 
@@ -314,7 +314,7 @@ export async function setClosed(projectId: number, closed: boolean) {
     await notify(
       team.map((m) => m.user_id),
       projectId,
-      project.space_id === REVIEW_SPACE ? `"${project.name}" is closed. Review your teammates.` : `"${project.name}" is closed.`,
+      project.space_id === REVIEW_SPACE ? `“${project.name}” is closed. Review your teammates.` : `“${project.name}” is closed.`,
       project.space_id === REVIEW_SPACE ? "/reviews" : null,
     );
   }
@@ -345,7 +345,7 @@ export async function startNextTerm(projectId: number) {
   for (const [i, title] of deliverables.entries()) {
     await run("INSERT INTO tasks (project_id, title, position) VALUES (?, ?, ?)", next.id, title, i + 1);
   }
-  if (project.lead_id) await notify([project.lead_id], next.id, `You're leading "${project.name}" again next term. Set up sprints and cards, then publish.`);
+  if (project.lead_id) await notify([project.lead_id], next.id, `You’re leading “${project.name}” again next term. Set up sprints and cards, then publish.`);
   revalidatePath("/", "layout");
   redirect(`/projects/${next.id}`);
 }
@@ -540,7 +540,7 @@ export async function addComment(taskId: number, body: string) {
   if (!text) throw new Error("Write a comment");
   await run("INSERT INTO task_comments (task_id, user_id, body) VALUES (?, ?, ?)", taskId, user.id, text);
   const to = [...new Set([task.assignee_id, project.lead_id])].filter((id): id is number => !!id && id !== user.id);
-  await notify(to, task.project_id, `${user.name} commented on "${task.title}".`);
+  await notify(to, task.project_id, `${user.name} commented on “${task.title}”.`);
   revalidatePath(`/projects/${task.project_id}`);
 }
 
