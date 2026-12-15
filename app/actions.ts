@@ -21,7 +21,7 @@ import {
 } from "@/lib/db";
 import { cardPulls, linkPullByUrl } from "@/lib/github";
 import { CRITERIA, REVIEW_SPACE, reviewSlots } from "@/lib/reviews";
-import { nextTerm, termChoices, termOf, wallToSql } from "./(app)/dates";
+import { nextTerm, termChoices, termOf, wallToSql, weekOf } from "./(app)/dates";
 
 // Every action is a public POST endpoint: each one checks permissions itself.
 
@@ -638,6 +638,76 @@ export async function saveReview(projectId: number, revieweeId: number, form: Fo
     text(form, "note").slice(0, 3000) || null,
   );
   revalidatePath("/", "layout");
+}
+
+// --- Exec week ---
+
+// A dump becomes one item per line. Dictation apps type spoken lists as bullets or numbers; drop those.
+const lines = (s: string) =>
+  s.split("\n").map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim().slice(0, 500)).filter(Boolean);
+
+function refreshWeek() {
+  revalidatePath("/week");
+  revalidatePath("/exec");
+}
+
+// Lines go on this week's done list, or on the to-do list.
+export async function addItems(form: FormData) {
+  const user = await requireExec();
+  // D1 allows 100 bound values per statement: 3 shared plus one per line.
+  const items = lines(text(form, "items")).slice(0, 90);
+  if (!items.length) return;
+  await run(
+    `INSERT INTO exec_items (space_id, user_id, week, body) VALUES ${items.map((_, i) => `(?1, ?2, ?3, ?${i + 4})`).join(", ")}`,
+    user.space,
+    user.id,
+    form.get("kind") === "todo" ? null : weekOf(),
+    ...items,
+  );
+  refreshWeek();
+}
+
+export async function setItemDone(itemId: number, done: boolean) {
+  const user = await requireExec();
+  await run("UPDATE exec_items SET week = ? WHERE id = ? AND user_id = ?", done ? weekOf() : null, itemId, user.id);
+  refreshWeek();
+}
+
+export async function deleteItem(itemId: number) {
+  const user = await requireExec();
+  await run("DELETE FROM exec_items WHERE id = ? AND user_id = ?", itemId, user.id);
+  refreshWeek();
+}
+
+// +1 / -1 on this week's count, never below zero.
+export async function bumpKpi(kpiId: number, delta: 1 | -1) {
+  const user = await requireExec();
+  if (!(await first("SELECT 1 FROM exec_kpis WHERE id = ? AND user_id = ?", kpiId, user.id))) throw new Error("Forbidden");
+  await run(
+    `INSERT INTO exec_kpi_counts (kpi_id, week, amount) VALUES (?1, ?2, MAX(?3, 0))
+     ON CONFLICT (kpi_id, week) DO UPDATE SET amount = MAX(amount + ?3, 0)`,
+    kpiId,
+    weekOf(),
+    delta === 1 ? 1 : -1,
+  );
+  refreshWeek();
+}
+
+// New KPI (kpiId null) or a rename / new target. Counts stay.
+export async function saveKpi(kpiId: number | null, form: FormData) {
+  const user = await requireExec();
+  const name = text(form, "name").slice(0, 80);
+  const target = Number(form.get("target"));
+  if (!name || !Number.isInteger(target) || target < 1 || target > 100000) throw new Error("Give the KPI a name and a target of 1 or more");
+  if (kpiId === null) await run("INSERT INTO exec_kpis (space_id, user_id, name, target) VALUES (?, ?, ?, ?)", user.space, user.id, name, target);
+  else await run("UPDATE exec_kpis SET name = ?, target = ? WHERE id = ? AND user_id = ?", name, target, kpiId, user.id);
+  refreshWeek();
+}
+
+export async function deleteKpi(kpiId: number) {
+  const user = await requireExec();
+  await run("DELETE FROM exec_kpis WHERE id = ? AND user_id = ?", kpiId, user.id);
+  refreshWeek();
 }
 
 // --- Notifications ---

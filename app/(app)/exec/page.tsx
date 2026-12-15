@@ -2,13 +2,14 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { createInvite, deleteInvite, setRole } from "@/app/actions";
+import { execKpis } from "@/lib/kpi";
 import { all, COLORS, getUser, people, type Role, SPACES, spaceName, STATS, type Stats } from "@/lib/db";
 import { Copy, X } from "../../icons";
 import { Avatar } from "../avatar";
 import { CopyButton } from "../copy-button";
 import { NewProject } from "../new-project";
 import { RoleSelect } from "./role-select";
-import { termLabel } from "../dates";
+import { shortDate, termLabel, termOf, termStart, weekOf } from "../dates";
 import { Progress } from "../progress";
 
 export default async function Exec() {
@@ -19,7 +20,9 @@ export default async function Exec() {
   const origin = `${host.startsWith("localhost") ? "http" : "https"}://${host}`;
   const mySpaces = SPACES.filter((s) => user.roles[s.id] === "exec");
 
-  const [projects, team, directory, inviteRows] = await Promise.all([
+  const week = weekOf();
+  const term = termOf();
+  const [projects, team, directory, inviteRows, execs, execKpiRows] = await Promise.all([
     all<{ id: number; name: string; org: string; archived: number; closed_at: string | null; term: number | null; published_at: string | null; lead: string | null } & Stats>(
       `SELECT p.id, p.name, p.org, p.archived, p.closed_at, p.term, p.published_at, COALESCE(u.name, u.email) AS lead, ${STATS}
        FROM projects p LEFT JOIN users u ON u.id = p.lead_id LEFT JOIN tasks t ON t.project_id = p.id
@@ -47,6 +50,20 @@ export default async function Exec() {
        ORDER BY created_at, space_id`,
       ...mySpaces.map((s) => s.id),
     ),
+    all<{ id: number; email: string; name: string; week_done: number; term_done: number; todo: number }>(
+      `SELECT u.id, u.email, u.name,
+         COUNT(CASE WHEN i.week = ?2 THEN 1 END) AS week_done,
+         COUNT(CASE WHEN i.week >= ?3 THEN 1 END) AS term_done,
+         COUNT(i.id) - COUNT(i.week) AS todo
+       FROM users u JOIN space_members s ON s.user_id = u.id AND s.space_id = ?1 AND s.role = 'exec'
+       LEFT JOIN exec_items i ON i.user_id = u.id AND i.space_id = ?1
+       WHERE u.name IS NOT NULL
+       GROUP BY u.id ORDER BY u.name COLLATE NOCASE`,
+      user.space,
+      week,
+      termStart(term),
+    ),
+    execKpis(user.space, week, termStart(term)),
   ]);
   const invites = Object.values(
     Object.groupBy(inviteRows, (r) => r.code) as Record<string, typeof inviteRows>,
@@ -77,6 +94,48 @@ export default async function Exec() {
           </div>
         ))}
       </dl>
+
+      <section className="flex flex-col gap-3.5">
+      <h2 className="flex items-baseline gap-2 text-[15px] font-semibold">Exec team<span className="text-[13px] font-normal text-muted">Week of {shortDate(week)}</span></h2>
+      <div className="card overflow-x-auto">
+      <table className="whitespace-nowrap">
+        <thead><tr><th>Exec</th><th>Done this week</th><th>Done this term</th><th>To-do</th><th>KPIs, {termLabel(term)}</th></tr></thead>
+        <tbody>
+          {execs.map((e) => {
+            const kpis = execKpiRows.filter((k) => k.user_id === e.id);
+            return (
+              <tr key={e.id}>
+                <td>
+                  <span className="flex items-center gap-2.5">
+                    <Avatar person={e} size={28} />
+                    <Link href={e.id === user.id ? "/week" : `/week/${e.id}`} className="font-medium hover:text-accent hover:underline">{e.name}</Link>
+                  </span>
+                </td>
+                <td className={`tabular-nums ${e.week_done ? "" : "text-muted"}`}>{e.week_done}</td>
+                <td className="tabular-nums">{e.term_done}</td>
+                <td className="tabular-nums">{e.todo}</td>
+                <td>
+                  {kpis.length ? (
+                    <span className="flex flex-col gap-1.5 py-1">
+                      {kpis.map((k) => (
+                        <span key={k.id} className="grid grid-cols-[11rem_4rem_auto] items-center gap-3 text-[13px]">
+                          <span className="truncate text-ink-2">{k.name}</span>
+                          <span className="h-1.5 overflow-hidden rounded-full bg-[#eef0f3]" aria-hidden>
+                            <span className={`block h-full rounded-full ${k.total >= k.target ? "bg-[#1f7a55]" : "bg-accent"}`} style={{ width: `${Math.min(100, (k.total / k.target) * 100)}%` }} />
+                          </span>
+                          <span className="tabular-nums"><span className="font-semibold">{k.total}</span> of {k.target}</span>
+                        </span>
+                      ))}
+                    </span>
+                  ) : <span className="text-muted">None set</span>}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      </div>
+      </section>
 
       <section className="flex flex-col gap-3.5">
       <h2 className="text-[15px] font-semibold">Projects</h2>

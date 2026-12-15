@@ -87,3 +87,20 @@ export function sum(rows: CardStats[]): CardStats {
     days_late: late.length ? late.reduce((n, r) => n + r.days_late! * (r.timed - r.on_time), 0) / late.reduce((n, r) => n + r.timed - r.on_time, 0) : null,
   };
 }
+
+// Execs' own KPIs with what they've logged this term and this week. userId null: every exec in the space.
+export type ExecKpi = { id: number; user_id: number; name: string; target: number; total: number; this_week: number };
+export function execKpis(spaceId: number, week: string, from: string, userId: number | null = null) {
+  return all<ExecKpi>(
+    `SELECT k.id, k.user_id, k.name, k.target,
+       COALESCE(SUM(CASE WHEN c.week >= ?3 THEN c.amount END), 0) AS total,
+       COALESCE(SUM(CASE WHEN c.week = ?2 THEN c.amount END), 0) AS this_week
+     FROM exec_kpis k LEFT JOIN exec_kpi_counts c ON c.kpi_id = k.id
+     WHERE k.space_id = ?1 AND (?4 IS NULL OR k.user_id = ?4)
+     GROUP BY k.id ORDER BY k.id`,
+    spaceId,
+    week,
+    from,
+    userId,
+  );
+}

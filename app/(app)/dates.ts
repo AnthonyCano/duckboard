@@ -58,3 +58,12 @@ const dueFmt = new Intl.DateTimeFormat("en-US", { timeZone: TZ, month: "short", 
 // "Dec 15, 5 PM" / "Dec 15, 5:30 PM" / "Dec 15" when due at the end of the day (11:59 PM)
 export const dueLabel = (sql: string) => dueFmt.format(fromSql(sql)).replace(/, 11:59\sPM$/, "").replace(":00", "");
 export const whenLabel = (sql: string) => dueFmt.format(fromSql(sql));
+
+// Monday of the week in Pacific time, "2026-12-14". Exec items and KPI counts are filed by it.
+export function weekOf(d = new Date()) {
+  const p = new Date(d.getTime() + offset(d) * 60000);
+  p.setUTCDate(p.getUTCDate() - ((p.getUTCDay() + 6) % 7));
+  return p.toISOString().slice(0, 10);
+}
+// First day of a term, by termOf's months. A week counts toward the term its Monday is in.
+export const termStart = (t: number) => `${Math.floor(t / 10)}-${["", "01", "04", "07"][t % 10]}-01`;

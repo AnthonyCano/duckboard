@@ -11,7 +11,8 @@ Task boards for the AI Tech Team and QuackHacks.
 5. Once a board is published, moving a due date needs a written reason. Cards count as on time against their first due date. Every card keeps its comments and a history of changes.
 6. At the end of the term an exec closes the project, which makes the board read-only. Start next term copies it into a new project linked to the old one.
 7. On the Tech Team, closing a project opens reviews: each member rates their teammates and their lead.
-8. Leads link the project's GitHub repos. A pull request that names a card in its title or branch, like `DB-12`, shows up on that card. For repos the app can't see, paste the pull request link on the card.
+8. Execs keep a weekly log on My week: paste or dictate a list, one item per line, as done or to-do. Each exec sets their own KPIs with a target for the term and counts toward them week by week, so a light week can be made up later. The exec overview shows everyone's week side by side.
+9. Leads link the project's GitHub repos. A pull request that names a card in its title or branch, like `DB-12`, shows up on that card. For repos the app can't see, paste the pull request link on the card.
 
 ## Who can do what
 
@@ -22,5 +23,6 @@ Task boards for the AI Tech Team and QuackHacks.
 | Projects | | | Assign leads and teams, close projects |
 | Stats | Their own | Theirs and their team's | Everyone in the club |
 | Reviews | Write them | Read their team's, never their own | Read all |
+| Weekly log and KPIs | | | Their own; read other execs' |
 
 Built with Next.js on Cloudflare Workers, D1 and Cloudflare Access. Setup is in [docs/deploy.md](docs/deploy.md).
