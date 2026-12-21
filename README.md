@@ -8,7 +8,7 @@ Task boards for the AI Tech Team and QuackHacks.
 2. Execs invite people with a link that already has the club and role set. New people sign in and enter their name.
 3. An exec gives a project to a lead for a term (Fall, Winter or Spring), with a scope of work and first deliverables. Each deliverable becomes a card. The exec picks the team.
 4. The lead sets up sprints, cards and due dates as a draft, then publishes the board to the team.
-5. Once a board is published, moving a due date needs a written reason. Cards count as on time against their first due date. Every card keeps its comments and a history of changes.
+5. Once a board is published, moving a due date needs a written reason. Cards count as on time against their first due date. Every card keeps its comments and a history of changes. Assignments, comments and new boards notify the people involved in the app and by email, and anyone can turn the emails off.
 6. At the end of the term an exec closes the project, which makes the board read-only. Start next term copies it into a new project linked to the old one.
 7. On the Tech Team, closing a project opens reviews: each member rates their teammates and their lead.
 8. Execs keep a weekly log on My week: paste or dictate a list, one item per line, as done or to-do. Each exec holds a seat (President, Vice President, or Director of Projects, Education or Media) that comes with starter KPIs. A KPI has a target for the term and is either a count or dollars that add up week by week, so a light week can be made up later, or a number or percent that's updated when it changes. The exec overview shows everyone's week and seat side by side.

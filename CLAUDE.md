@@ -32,3 +32,4 @@ npm run dev                      # open localhost:3000 and enter your name
 - Restart `npm run dev` after changing `.dev.vars`.
 - Keep the README to what the app does and who can do what. No local setup, dev tips or status notes there; those go here.
 - Exec seats, their North Stars and starter KPIs live in `lib/seats.ts`. Every KPI reads higher-is-better. `count` and `dollars` sum the weekly rows in `exec_kpi_counts`; `level` and `percent` use the latest row this term.
+- Emails only send when `RESEND_API_KEY` and `EMAIL_FROM` are both set (`.dev.vars` overrides `wrangler.jsonc` locally). They go out through `after()`, so a failed send only logs `Resend <status>` in the dev server output.

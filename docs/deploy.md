@@ -36,6 +36,16 @@ Without it, the GitHub parts stay hidden and people can still paste pull request
 3. GitHub has to reach the webhook without signing in. In Zero Trust → Access → Applications, add a self-hosted application for the same domain with the path `api/github/webhook` and a Bypass policy. The webhook checks GitHub's signature itself.
 4. `npm run deploy`. Everyone connects their account from My stats, and leads add repos in Board settings.
 
+## Notification emails (optional)
+
+Without this, notifications only show in the app. With it, each one is also emailed, and anyone can turn emails off on their Notifications page. Resend's free plan covers 3,000 emails a month, 100 a day, on one domain.
+
+1. Make a Resend account at resend.com.
+2. In Resend → Domains, add a domain the club controls (a subdomain such as `mail.your-domain.org` keeps it apart from other mail), then add the DNS records Resend shows at that domain's DNS host. Wait until Resend marks it Verified. Until then Resend only delivers to the account owner's own address.
+3. In Resend → API Keys, create a key with Sending access, then run `npx wrangler secret put RESEND_API_KEY` and paste it.
+4. In `wrangler.jsonc`, set `EMAIL_FROM` to a sender on that domain, such as `"duckboard <notify@mail.your-domain.org>"`.
+5. `npx wrangler d1 migrations apply duckboard --remote`, then `npm run deploy`.
+
 ## Updating
 
 Back up and migrate before deploying, so the new code never runs against the old schema. Migrations can't be undone.

@@ -5,7 +5,7 @@ import { all, displayName, first, getUser, people, projectAccess, type Person, t
 import { githubEnv } from "@/lib/github";
 import { File, Lock, More, Repeat, Users, Calendar, X } from "../../../icons";
 import { Avatar } from "../../avatar";
-import { sprintLabel, termLabel } from "../../dates";
+import { prevTerm, sprintLabel, termLabel } from "../../dates";
 import { Breakdown } from "../../progress";
 import { PersonPicker } from "../../person-picker";
 import { SowFile } from "../../sow-file";
@@ -103,8 +103,8 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
           <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2">
             <dt className="text-muted">Org or client</dt><dd>{project.org}</dd>
             {project.term && <><dt className="text-muted">Term</dt><dd>{termLabel(project.term)}</dd></>}
-            {previous && (
-              <><dt className="text-muted">Previous term</dt><dd><Link href={`/projects/${previous.id}`} className="text-accent hover:underline">{previous.term ? termLabel(previous.term) : "Open"}</Link></dd></>
+            {previous && (previous.term || project.term) && (
+              <><dt className="text-muted">Previous term</dt><dd><Link href={`/projects/${previous.id}`} className="text-accent hover:underline">{termLabel(previous.term ?? prevTerm(project.term!))}</Link></dd></>
             )}
             <dt className="text-muted">Project lead</dt><dd>{lead ? displayName(lead) : "None"}</dd>
           </dl>

@@ -3,3 +3,5 @@ DEV_USER_EMAIL=you@example.com
 # GitHub App (optional locally)
 GITHUB_CLIENT_SECRET=
 GITHUB_WEBHOOK_SECRET=
+# Notification emails (optional locally; leave empty to send none)
+RESEND_API_KEY=

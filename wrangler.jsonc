@@ -46,6 +46,9 @@
 		// From your GitHub App's settings page (docs/deploy.md). Leave empty to hide GitHub features.
 		// GITHUB_CLIENT_SECRET and GITHUB_WEBHOOK_SECRET are secrets: `npx wrangler secret put <NAME>`.
 		"GITHUB_APP_SLUG": "",
-		"GITHUB_CLIENT_ID": ""
+		"GITHUB_CLIENT_ID": "",
+		// Notification emails through Resend (docs/deploy.md), e.g. "duckboard <notify@your-domain.org>".
+		// Leave empty to send none. RESEND_API_KEY is a secret: `npx wrangler secret put RESEND_API_KEY`.
+		"EMAIL_FROM": ""
 	}
 }

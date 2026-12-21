@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
@@ -66,11 +67,35 @@ export const people = (spaceId: number) =>
     spaceId,
   );
 
+export const emailOn = () => !!(env().RESEND_API_KEY && env().EMAIL_FROM);
+
+// In-app notification, plus an email to everyone who hasn't turned emails off.
 export async function notify(userIds: number[], projectId: number, message: string, href: string | null = null) {
   if (!userIds.length) return;
-  const db = env().DB;
+  const { DB: db, RESEND_API_KEY, EMAIL_FROM } = env();
   const insert = db.prepare("INSERT INTO notifications (user_id, project_id, message, href) VALUES (?, ?, ?, ?)");
   await db.batch(userIds.map((id) => insert.bind(id, projectId, message, href)));
+
+  if (!emailOn()) return;
+  const to = await all<{ email: string }>(
+    `SELECT email FROM users WHERE email_notifications = 1 AND id IN (${userIds.map(() => "?").join(",")})`,
+    ...userIds,
+  );
+  if (!to.length) return;
+  const host = (await headers()).get("host") ?? "";
+  const origin = `${host.startsWith("localhost") ? "http" : "https"}://${host}`;
+  const link = `${origin}${href ?? `/projects/${projectId}`}`;
+  // One email per person (nobody sees the others' addresses), sent after the response so actions stay fast.
+  // ponytail: no retry; a failed email still leaves the in-app notification. Resend's batch caps at 100.
+  after(() =>
+    fetch("https://api.resend.com/emails/batch", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify(to.map(({ email }) => ({ from: EMAIL_FROM, to: [email], subject: message.slice(0, 150), text: `${message}\n\n${link}\n\nTurn these emails off on Notifications: ${origin}/notifications` }))),
+    })
+      .then(async (r) => r.ok || console.error("Resend", r.status, await r.text()))
+      .catch((e) => console.error("Resend", e)),
+  );
 }
 
 let jwks: ReturnType<typeof createRemoteJWKSet> | undefined;

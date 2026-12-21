@@ -541,7 +541,7 @@ export async function addComment(taskId: number, body: string) {
   if (!text) throw new Error("Write a comment");
   await run("INSERT INTO task_comments (task_id, user_id, body) VALUES (?, ?, ?)", taskId, user.id, text);
   const to = [...new Set([task.assignee_id, project.lead_id])].filter((id): id is number => !!id && id !== user.id);
-  await notify(to, task.project_id, `${user.name} commented on “${task.title}”.`);
+  await notify(to, task.project_id, `${user.name} commented on “${task.title}”.`, `/projects/${task.project_id}?card=${taskId}`);
   revalidatePath(`/projects/${task.project_id}`);
 }
 
@@ -756,4 +756,10 @@ export async function markAllRead() {
   const user = await getUser();
   await run("UPDATE notifications SET read_at = datetime('now') WHERE user_id = ? AND read_at IS NULL", user.id);
   revalidatePath("/", "layout");
+}
+
+export async function setEmails(on: boolean) {
+  const user = await getUser();
+  await run("UPDATE users SET email_notifications = ? WHERE id = ?", on ? 1 : 0, user.id);
+  revalidatePath("/notifications");
 }
