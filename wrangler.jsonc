@@ -1,6 +1,6 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
-	"main": ".open-next/worker.js",
+	"main": "worker.ts",
 	"name": "duckboard",
 	// Only the Access-protected workers.dev URL serves the app; no unprotected per-version preview URLs.
 	"workers_dev": true,
@@ -31,6 +31,8 @@
 			"migrations_dir": "migrations"
 		}
 	],
+	// Workers AI: splits dictated text into items, transcribes recordings, reads photos. AI_MOCK=1 in .dev.vars fakes it locally.
+	"ai": { "binding": "AI" },
 	"kv_namespaces": [
 		{
 			// SOW uploads. Replace with the id printed by `npx wrangler kv namespace create FILES`
@@ -49,6 +51,9 @@
 		"GITHUB_CLIENT_ID": "",
 		// Notification emails through Resend (docs/deploy.md), e.g. "duckboard <notify@your-domain.org>".
 		// Leave empty to send none. RESEND_API_KEY is a secret: `npx wrangler secret put RESEND_API_KEY`.
-		"EMAIL_FROM": ""
+		"EMAIL_FROM": "",
+		// The address people email their week to, routed to this worker by Cloudflare Email Routing
+		// (docs/deploy.md), e.g. "week@your-domain.org". Leave empty to hide it.
+		"WEEK_EMAIL": ""
 	}
 }

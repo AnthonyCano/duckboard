@@ -1,5 +1,6 @@
 "use server";
 
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -19,7 +20,8 @@ import {
   STATUSES,
   type Status,
 } from "@/lib/db";
-import { cardPulls, linkPullByUrl } from "@/lib/github";
+import { cardPulls, linkPullByUrl, weekPulls } from "@/lib/github";
+import { insertItems } from "@/lib/items";
 import { CRITERIA, REVIEW_SPACE, reviewSlots } from "@/lib/reviews";
 import { KINDS, type KpiKind, SEATS } from "@/lib/seats";
 import { nextTerm, termChoices, termOf, wallToSql, weekOf } from "./(app)/dates";
@@ -641,43 +643,43 @@ export async function saveReview(projectId: number, revieweeId: number, form: Fo
   revalidatePath("/", "layout");
 }
 
-// --- Exec week ---
-
-// A dump becomes one item per line. Dictation apps type spoken lists as bullets or numbers; drop those.
-const lines = (s: string) =>
-  s.split("\n").map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim().slice(0, 500)).filter(Boolean);
+// --- Week ---
 
 function refreshWeek() {
   revalidatePath("/week");
   revalidatePath("/exec");
 }
 
-// Lines go on this week's done list, or on the to-do list.
-export async function addItems(form: FormData) {
-  const user = await requireExec();
-  // D1 allows 100 bound values per statement: 3 shared plus one per line.
-  const items = lines(text(form, "items")).slice(0, 90);
-  if (!items.length) return;
-  await run(
-    `INSERT INTO exec_items (space_id, user_id, week, body) VALUES ${items.map((_, i) => `(?1, ?2, ?3, ?${i + 4})`).join(", ")}`,
-    user.space,
-    user.id,
-    form.get("kind") === "todo" ? null : weekOf(),
-    ...items,
-  );
-  refreshWeek();
-}
-
+// Anyone's own items, in the space they're looking at.
 export async function setItemDone(itemId: number, done: boolean) {
-  const user = await requireExec();
-  await run("UPDATE exec_items SET week = ? WHERE id = ? AND user_id = ?", done ? weekOf() : null, itemId, user.id);
+  const user = await getUser();
+  await run("UPDATE week_items SET week = ? WHERE id = ? AND user_id = ? AND space_id = ?", done ? weekOf() : null, itemId, user.id, user.space);
   refreshWeek();
 }
 
 export async function deleteItem(itemId: number) {
-  const user = await requireExec();
-  await run("DELETE FROM exec_items WHERE id = ? AND user_id = ?", itemId, user.id);
+  const user = await getUser();
+  await run("DELETE FROM week_items WHERE id = ? AND user_id = ? AND space_id = ?", itemId, user.id, user.space);
   refreshWeek();
+}
+
+// A PR merged this week becomes a done item. weekPulls re-checks it's theirs, merged, in this
+// space and not added yet; the source keeps a double click from adding it twice.
+async function addWeekPulls(pick?: { repo: string; number: number }) {
+  const user = await getUser();
+  const pulls = await weekPulls(user.id, user.space, pick);
+  const db = getCloudflareContext().env.DB;
+  await Promise.all(pulls.map((p) => insertItems(db, user.space, user.id, [{ body: p.title, done: true }], `pr:${p.repo}#${p.number}`)));
+  refreshWeek();
+}
+
+export async function addPull(repo: string, number: number) {
+  if (typeof repo !== "string" || !Number.isInteger(number)) throw new Error("Bad pull request");
+  await addWeekPulls({ repo, number });
+}
+
+export async function addPulls() {
+  await addWeekPulls();
 }
 
 // +1 / -1 on this week's count, never below zero.

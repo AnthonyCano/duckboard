@@ -1,6 +1,8 @@
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { notFound } from "next/navigation";
-import { addSeatKpis, bumpKpi, deleteItem, deleteKpi, saveKpi, setItemDone, setKpi } from "@/app/actions";
+import { addPull, addPulls, addSeatKpis, bumpKpi, deleteItem, deleteKpi, saveKpi, setItemDone, setKpi } from "@/app/actions";
 import { all, first, getUser, type Person } from "@/lib/db";
+import { weekPulls, type WeekPull } from "@/lib/github";
 import { execKpis, type ExecKpi, kpiValue } from "@/lib/kpi";
 import { addsUp, KINDS, SEATS } from "@/lib/seats";
 import { Check, Minus, Plus, X } from "../../../icons";
@@ -39,6 +41,31 @@ function List({ title, items, mine, empty }: { title: string; items: Item[]; min
     <section className="flex flex-col gap-3">
       <h2 className="flex items-baseline gap-2 text-[15px] font-semibold">{title}<span className="text-[13px] font-normal text-muted tabular-nums">{items.length}</span></h2>
       {items.length ? <ul className="card">{items.map((i) => <ItemRow key={i.id} item={i} mine={mine} />)}</ul> : <p className="text-muted">{empty}</p>}
+    </section>
+  );
+}
+
+// PRs merged this week that aren't on the list yet, one click from "Done this week".
+function Pulls({ pulls }: { pulls: WeekPull[] }) {
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="flex min-h-8 items-center justify-between gap-3">
+        <h2 className="flex items-baseline gap-2 text-[15px] font-semibold">Merged this week<span className="text-[13px] font-normal text-muted tabular-nums">{pulls.length}</span></h2>
+        {pulls.length > 1 && <form action={addPulls}><button className="btn-secondary btn-sm">Add all</button></form>}
+      </div>
+      <ul className="card">
+        {pulls.map((p) => (
+          <li key={`${p.repo}#${p.number}`} className="flex items-center gap-3 border-b border-line px-4 py-2.5 last:border-b-0">
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="break-words">{p.title}</span>
+              <a href={p.url} target="_blank" rel="noreferrer" className="self-start text-[13px] text-muted tabular-nums hover:text-accent hover:underline">{p.repo}#{p.number}</a>
+            </span>
+            <form action={addPull.bind(null, p.repo, p.number)}>
+              <button aria-label={`Add: ${p.title}`} className="btn-secondary btn-sm">Add</button>
+            </form>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -156,56 +183,59 @@ function EditKpis({ kpis }: { kpis: ExecKpi[] }) {
   );
 }
 
-// An exec's running list: what they did each week, what's still to do, and their own KPIs.
-// Other execs in the space can open it read-only at /week/<id>.
+// Everyone's running list: what they did each week and what's still to do. Execs also keep
+// their KPIs here. Execs can open anyone's week in their space read-only at /week/<id>.
 export default async function Week({ params }: PageProps<"/week/[[...person]]">) {
   const user = await getUser();
-  if (!user.is_exec) notFound();
   const raw = (await params).person;
   const personId = raw ? Number(raw[0]) : user.id;
   const mine = personId === user.id;
-  const person = await first<Person & { seat: string | null }>(
-    "SELECT u.id, u.email, u.name, s.seat FROM users u JOIN space_members s ON s.user_id = u.id WHERE u.id = ? AND s.space_id = ? AND s.role = 'exec'",
+  if (!mine && !user.is_exec) notFound();
+  const person = await first<Person & { seat: string | null; role: string }>(
+    "SELECT u.id, u.email, u.name, s.seat, s.role FROM users u JOIN space_members s ON s.user_id = u.id WHERE u.id = ? AND s.space_id = ? AND u.name IS NOT NULL",
     personId,
     user.space,
   );
   if (!person) notFound();
+  const exec = person.role === "exec";
 
   const week = weekOf();
   const term = termOf();
   const from = termStart(term);
-  const [items, kpis] = await Promise.all([
+  const [items, kpis, pulls] = await Promise.all([
     all<Item>(
-      `SELECT id, body, week FROM exec_items
+      `SELECT id, body, week FROM week_items
        WHERE space_id = ? AND user_id = ? AND (week IS NULL OR week >= ?)
        ORDER BY week DESC, created_at, id`,
       user.space,
       personId,
       from,
     ),
-    execKpis(user.space, week, from, personId),
+    exec ? execKpis(user.space, week, from, personId) : [],
+    mine ? weekPulls(user.id, user.space) : [],
   ]);
   const todo = items.filter((i) => i.week === null);
-  const seat = person.seat ? SEATS[person.seat] : undefined;
+  const seat = exec && person.seat ? SEATS[person.seat] : undefined;
   const missing = seat?.kpis.filter(([n]) => !kpis.some((k) => k.name === n)).length ?? 0;
   const earlier = Object.entries(Object.groupBy(items.filter((i) => i.week && i.week < week), (i) => i.week!));
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-8 px-4 py-7 md:px-12">
+    <div className={`mx-auto flex w-full flex-col gap-8 px-4 py-7 md:px-12 ${exec ? "max-w-5xl" : "max-w-3xl"}`}>
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {!mine && <Avatar person={person} size={36} />}
         <h1 className="text-2xl leading-10 font-bold text-balance">{mine ? "My week" : `${person.name}’s week`}</h1>
-        <span className="text-muted">{person.seat && `${person.seat} · `}Week of {shortDate(week)}</span>
+        <span className="text-muted">{seat && `${person.seat} · `}Week of {shortDate(week)}</span>
       </header>
 
-      <div className="grid items-start gap-8 md:grid-cols-[minmax(0,1fr)_18rem]">
+      <div className={`grid items-start gap-8 ${exec ? "md:grid-cols-[minmax(0,1fr)_18rem]" : ""}`}>
         <div className="flex flex-col gap-8">
-          {mine && <DumpBox />}
+          {mine && <DumpBox email={(getCloudflareContext().env.WEEK_EMAIL as string) || undefined} />}
+          {pulls.length > 0 && <Pulls pulls={pulls} />}
           <List title="Done this week" items={items.filter((i) => i.week === week)} mine={mine} empty="Nothing logged yet" />
           <List title="To-do" items={todo} mine={mine} empty="Nothing on the list" />
         </div>
 
-        <aside className="card flex flex-col md:sticky md:top-7 md:col-start-2 md:row-span-2 md:row-start-1">
+        {exec && <aside className="card flex flex-col md:sticky md:top-7 md:col-start-2 md:row-span-2 md:row-start-1">
           <h2 className="flex items-baseline justify-between gap-3 px-4 pt-4 pb-1 text-[15px] font-semibold">
             KPIs<span className="text-[13px] font-normal text-muted">{termLabel(term)}</span>
           </h2>
@@ -224,7 +254,7 @@ export default async function Week({ params }: PageProps<"/week/[[...person]]">)
               <EditKpis kpis={kpis} />
             </div>
           )}
-        </aside>
+        </aside>}
         {earlier.length > 0 && (
           <section className="flex flex-col gap-3 md:col-start-1">
             <h2 className="text-[15px] font-semibold">Earlier this term</h2>

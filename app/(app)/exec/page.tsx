@@ -57,7 +57,7 @@ export default async function Exec() {
          COUNT(CASE WHEN i.week >= ?3 THEN 1 END) AS term_done,
          COUNT(i.id) - COUNT(i.week) AS todo
        FROM users u JOIN space_members s ON s.user_id = u.id AND s.space_id = ?1 AND s.role = 'exec'
-       LEFT JOIN exec_items i ON i.user_id = u.id AND i.space_id = ?1
+       LEFT JOIN week_items i ON i.user_id = u.id AND i.space_id = ?1
        WHERE u.name IS NOT NULL
        GROUP BY u.id ORDER BY u.name COLLATE NOCASE`,
       user.space,

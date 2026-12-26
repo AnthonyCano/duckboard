@@ -46,6 +46,19 @@ Without this, notifications only show in the app. With it, each one is also emai
 4. In `wrangler.jsonc`, set `EMAIL_FROM` to a sender on that domain, such as `"duckboard <notify@mail.your-domain.org>"`.
 5. `npx wrangler d1 migrations apply duckboard --remote`, then `npm run deploy`.
 
+## Weekly log: AI and email-in
+
+Splitting notes into items, transcribing recordings and reading photos use Workers AI, which needs no setup: the free plan gives 10,000 neurons a day, roughly 250 typed splits, 65 two-minute recordings or 120 photos. When the day's allowance runs out, typed notes still split with a simpler built-in rule; recordings and photos show an error until the next day. Leave `AI_MOCK` unset in production.
+
+Email-in (optional) lets people email their week to an address such as `week@your-domain.org`:
+
+1. Add a domain the club controls to Cloudflare (Add a site, Free plan, switch the nameservers at the registrar). A `workers.dev` address can't receive mail.
+2. Email → Email Routing → Enable, and accept the records it adds. If the domain already receives mail elsewhere, such as Google Workspace, this replaces its MX records, so add a subdomain instead under Email Routing → Settings → Subdomains (for example `in.your-domain.org`).
+3. Deploy once (below), so the Worker can be picked as a destination.
+4. Email Routing → Routing rules → Custom addresses: create `week`, action "Send to a Worker", destination `duckboard`. Leave the catch-all off.
+5. In `wrangler.jsonc`, set `WEEK_EMAIL` to that address, then `npm run deploy`. My week shows the address once it's set.
+6. Test with real mail while running `npx wrangler tail duckboard`. Only mail that passes DMARC, or DKIM for the sender's domain, and comes from the exact address someone signs in with is accepted; anything else bounces with the reason. Forwarded mail and mailing lists are rejected. Putting a club's name in the subject, such as QuackHacks, files it under that club; otherwise it goes to the person's first club.
+
 ## Updating
 
 Back up and migrate before deploying, so the new code never runs against the old schema. Migrations can't be undone.

@@ -16,4 +16,6 @@ const nextConfig: NextConfig = {
 
 export default nextConfig;
 
-import('@opennextjs/cloudflare').then(m => m.initOpenNextCloudflareForDev());
+// Local bindings only: Workers AI always runs on Cloudflare, so it needs `wrangler login`. Start with
+// CF_REMOTE=1 npm run dev to call the real models; otherwise set AI_MOCK=1 in .dev.vars.
+import('@opennextjs/cloudflare').then(m => m.initOpenNextCloudflareForDev({ remoteBindings: !!process.env.CF_REMOTE }));

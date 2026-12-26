@@ -5,3 +5,5 @@ GITHUB_CLIENT_SECRET=
 GITHUB_WEBHOOK_SECRET=
 # Notification emails (optional locally; leave empty to send none)
 RESEND_API_KEY=
+# Fake Workers AI locally (no Cloudflare login needed). Remove it and run CF_REMOTE=1 npm run dev for the real models.
+AI_MOCK=1

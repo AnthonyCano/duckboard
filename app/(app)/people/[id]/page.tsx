@@ -126,6 +126,7 @@ export default async function Person({ params }: PageProps<"/people/[id]">) {
             {led.length > 0 && ` · Led ${led.length} ${led.length === 1 ? "project" : "projects"}`}
           </p>
         </div>
+        {viewer.is_exec && !self && <Link href={`/week/${id}`} className="btn-secondary ml-auto shrink-0">Open week</Link>}
       </header>
 
       <dl className="grid gap-4 sm:grid-cols-3">

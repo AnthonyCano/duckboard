@@ -1,5 +1,6 @@
 import "server-only";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { wallToSql, weekOf } from "../app/(app)/dates";
 import { all, first, run } from "./db";
 
 export const githubEnv = () => getCloudflareContext().env;
@@ -112,6 +113,26 @@ export const cardPulls = (taskId: number) =>
   all<{ repo: string; number: number; title: string; url: string; state: string; merged_at: string | null; login: string | null }>(
     "SELECT repo, number, title, url, state, merged_at, login FROM gh_pulls WHERE task_id = ? ORDER BY created_at DESC",
     taskId,
+  );
+
+export type WeekPull = { repo: string; number: number; title: string; url: string };
+
+// PRs someone merged since this week's Monday (Pacific) in their space's repos that aren't on
+// their week yet. pick narrows it to one PR, so an action can re-check what it's adding.
+// ponytail: a PR item deleted from the week has no row left, so it's suggested again this week.
+export const weekPulls = (userId: number, spaceId: number, pick?: { repo: string; number: number }) =>
+  all<WeekPull>(
+    `SELECT p.repo, p.number, p.title, p.url FROM gh_pulls p
+     JOIN github_accounts a ON a.login = p.login AND a.user_id = ?1
+     WHERE p.merged_at >= ?3
+       AND p.repo IN (SELECT r.repo FROM project_repos r JOIN projects j ON j.id = r.project_id WHERE j.space_id = ?2)
+       AND NOT EXISTS (SELECT 1 FROM week_items i WHERE i.space_id = ?2 AND i.user_id = ?1 AND i.source = 'pr:' || p.repo || '#' || p.number)
+       ${pick ? "AND p.repo = ?4 AND p.number = ?5" : ""}
+     ORDER BY p.merged_at, p.number`,
+    userId,
+    spaceId,
+    wallToSql(`${weekOf()}T00:00`),
+    ...(pick ? [pick.repo, pick.number] : []),
   );
 
 export type GithubStats = { prs: number; merged: number; reviews: number; commits: number; active_days: number };
