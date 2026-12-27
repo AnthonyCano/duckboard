@@ -24,7 +24,7 @@ export default async function Leading() {
             <div className="flex items-center gap-3">
               <span className="h-3.5 w-3.5 rounded" style={{ background: p.color }} aria-hidden />
               <Link href={`/projects/${p.id}`} className="text-base font-semibold hover:text-accent">{p.name}</Link>
-              <span className="text-muted">{p.org}</span>
+              {p.org && <span className="text-muted">{p.org}</span>}
               {(!!p.archived || !p.current) && <span className="rounded-md bg-list px-2 py-0.5 text-xs font-semibold text-muted">Past</span>}
               {!p.archived && !p.published_at && <span className="badge-draft">Draft</span>}
             </div>

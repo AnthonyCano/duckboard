@@ -21,7 +21,7 @@ export default async function Boards() {
     user.space,
   );
   const [directory, orgs] = user.is_exec
-    ? await Promise.all([people(user.space), all<{ org: string }>("SELECT DISTINCT org FROM projects WHERE space_id = ? ORDER BY org", user.space)])
+    ? await Promise.all([people(user.space), all<{ org: string }>("SELECT DISTINCT org FROM projects WHERE space_id = ? AND org != '' ORDER BY org", user.space)])
     : [[], []];
 
   return (
@@ -46,7 +46,7 @@ export default async function Boards() {
                     </span>
                     <span className="flex flex-col gap-2.5 px-3.5 pt-3 pb-3.5">
                       <span className="flex justify-between gap-2 text-xs text-muted">
-                        <span className="truncate">{b.term ? `${termLabel(b.term)} · ` : ""}{b.org}{!!b.is_lead && " · You lead"}</span>
+                        <span className="truncate">{[b.term && termLabel(b.term), b.org, b.is_lead && "You lead"].filter(Boolean).join(" · ")}</span>
                         <span className="shrink-0">{b.done} of {b.total}</span>
                       </span>
                       <span className="h-1.5 overflow-hidden rounded-full bg-[#eef0f3]">

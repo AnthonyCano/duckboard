@@ -57,8 +57,8 @@ export function NewProject({ people, orgs, colors }: { people: Person[]; orgs: s
           <div className="modal-body max-h-[70vh] overflow-y-auto">
             <div className="grid gap-3.5 sm:grid-cols-2">
               <label className="field">Project name<input name="name" required maxLength={200} /></label>
-              <label className="field">Org or client
-                <input name="org" required maxLength={100} list="orgs" />
+              <label className="field">Client
+                <input name="org" maxLength={100} list="orgs" />
                 <datalist id="orgs">{orgs.map((o) => <option key={o} value={o} />)}</datalist>
               </label>
             </div>

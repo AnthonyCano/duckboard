@@ -211,7 +211,7 @@ export async function createProject(form: FormData) {
   const org = text(form, "org");
   const leadId = Number(form.get("lead"));
   const term = Number(form.get("term"));
-  if (!name || !org) throw new Error("Project name and org are required");
+  if (!name) throw new Error("Project name is required");
   if (!termChoices().includes(term)) throw new Error("Pick a term");
   if (!(await inSpace(leadId, me.space))) throw new Error("Pick a project lead");
   const color = COLORS.includes(text(form, "color")) ? text(form, "color") : COLORS[0];

@@ -66,7 +66,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
       {project.space_id !== user.space && <FollowSpace space={project.space_id} />}
       <header className="flex flex-wrap items-center gap-3 bg-black/20 px-5 py-3.5 text-white md:sticky md:left-64 md:w-[calc(100vw-16rem)]">
         <h1 className="text-xl font-bold">{project.name}</h1>
-        <span className="rounded-md bg-white/20 px-2 py-0.5 text-xs">{project.org}</span>
+        {project.org && <span className="rounded-md bg-white/20 px-2 py-0.5 text-xs">{project.org}</span>}
         {project.term && <span className="rounded-md bg-white/20 px-2 py-0.5 text-xs">{termLabel(project.term)}</span>}
         {draft && <span className="badge-draft">Draft</span>}
         {locked && <span className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-0.5 text-xs font-semibold text-ink"><Lock size={12} />Closed</span>}
@@ -101,7 +101,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
         <ModalHead id="brief" title="Project brief" />
         <div className="modal-body max-h-[70vh] overflow-y-auto">
           <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2">
-            <dt className="text-muted">Org or client</dt><dd>{project.org}</dd>
+            {project.org && <><dt className="text-muted">Client</dt><dd>{project.org}</dd></>}
             {project.term && <><dt className="text-muted">Term</dt><dd>{termLabel(project.term)}</dd></>}
             {previous && (previous.term || project.term) && (
               <><dt className="text-muted">Previous term</dt><dd><Link href={`/projects/${previous.id}`} className="text-accent hover:underline">{termLabel(previous.term ?? prevTerm(project.term!))}</Link></dd></>

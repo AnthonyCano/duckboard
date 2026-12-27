@@ -63,7 +63,7 @@ export default async function Exec() {
       : [],
   ]);
   const roleIn = new Map(otherRows.map((r) => [`${r.user_id}:${r.space_id}`, r.role]));
-  const orgs = [...new Set(projects.map((p) => p.org))].sort();
+  const orgs = [...new Set(projects.map((p) => p.org).filter(Boolean))].sort();
 
   const active = projects.filter((p) => !p.archived);
   const sum = (k: keyof Stats) => active.reduce((n, p) => n + p[k], 0);
@@ -139,7 +139,7 @@ export default async function Exec() {
       <h2 className="text-[15px] font-semibold">Projects</h2>
       <div className="card overflow-x-auto">
       <table className="whitespace-nowrap">
-        <thead><tr><th>Project</th><th>Term</th><th>Org</th><th>Lead</th><th>Status</th><th className="w-48">Progress</th><th>Done 7d</th></tr></thead>
+        <thead><tr><th>Project</th><th>Term</th><th>Client</th><th>Lead</th><th>Status</th><th className="w-48">Progress</th><th>Done 7d</th></tr></thead>
         <tbody>
           {projects.map((p) => (
             <tr key={p.id} className={p.archived ? "text-muted" : ""}>
