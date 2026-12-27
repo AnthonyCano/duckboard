@@ -8,12 +8,9 @@
    - `npx wrangler kv namespace create FILES` (the `FILES` id, used for SOW uploads up to 10 MB)
 3. `npx wrangler d1 migrations apply duckboard --remote`
 4. `npm run deploy`. The app is at `duckboard.<your-subdomain>.workers.dev` and returns errors until Access is set up.
-5. In the Cloudflare dashboard, open Workers → duckboard → Settings → Domains & Routes → workers.dev and turn on Cloudflare Access. Zero Trust's Free plan covers up to 50 users.
-6. In Zero Trust → Access → Applications, open the duckboard app:
-   - Add an Allow policy for the people who should get in.
-   - One-time PIN login works with any email. Google login is optional and needs an OAuth client from Google Cloud.
-   - Copy the Application Audience (AUD) tag.
-7. In `wrangler.jsonc`, set `ACCESS_TEAM` (the `<team>` in `<team>.cloudflareaccess.com`) and `ACCESS_AUD`, then run `npm run deploy` again.
+5. In the Cloudflare dashboard, open Workers & Pages → duckboard → Security → Enable access. Pick All traffic, and add an Email domain policy for your school's domain (such as `uoregon.edu`), so only people with that address can sign in. Sign-in emails a one-time code. Zero Trust's Free plan covers up to 50 users.
+6. Open the app's address. The sign-in page is at `<team>.cloudflareaccess.com`, and the `kid=` value in its address is the app's AUD tag (also under Zero Trust → Access controls → Applications).
+7. In `wrangler.jsonc`, set `ACCESS_TEAM` (the `<team>`) and `ACCESS_AUD`, then run `npm run deploy` again.
 8. Make yourself the first exec, then open the app and enter your name:
 
    ```sh
