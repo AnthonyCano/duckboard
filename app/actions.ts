@@ -129,19 +129,39 @@ export async function join(form: FormData) {
 const SIGN_IN_DOMAIN = "uoregon.edu";
 export type AddResult = { added: number; already: number; skipped: string[] } | { error: string } | null;
 
+// Pull sign-in addresses out of whatever was pasted. Separators are optional: every address ends in
+// "@uoregon.edu", so a chunk is cut after each one ("a@uoregon.edub@uoregon.edu" is two people).
+// A lookalike domain ("x@uoregon.edu.evil.com") or another domain ends up in skipped.
+function readEmails(text: string) {
+  const domain = `@${SIGN_IN_DOMAIN}`;
+  const ok = new Set<string>();
+  const skipped = new Set<string>();
+  for (const chunk of text.toLowerCase().split(/[\s,;<>"'()[\]]+/)) {
+    let rest = chunk;
+    for (let at = rest.indexOf(domain); at > 0; at = rest.indexOf(domain)) {
+      const local = rest.slice(0, at);
+      const after = rest.slice(at + domain.length);
+      if (/^[.\-]/.test(after) || !/^[a-z0-9._%+-]+$/.test(local)) break;
+      ok.add(local + domain);
+      rest = after;
+    }
+    if (rest.includes("@")) skipped.add(rest);
+  }
+  return { ok: [...ok], skipped: [...skipped] };
+}
+
 // Execs add people by email with a role in each club they run. People sign in with that email
 // and land in the right clubs. Adding never demotes an exec. Emails can be pasted one per line,
-// comma or space separated, quoted CSV or straight from an email's To: line ("Ana <a@uoregon.edu>").
+// comma or space separated, quoted CSV, straight from an email's To: line ("Ana <a@uoregon.edu>"),
+// or even run together with no separator.
 export async function addPeople(_prev: AddResult, form: FormData): Promise<AddResult> {
   const me = await getUser();
   const roles = SPACES.map((s) => [s.id, text(form, `space-${s.id}`)] as const).filter(([, r]) => ROLES.includes(r as Role));
   if (!roles.length) return { error: "Pick a role in at least one club" };
   if (roles.some(([spaceId]) => me.roles[spaceId] !== "exec")) return { error: "You can only add people to clubs you run" };
-  const words = [...new Set(String(form.get("emails") ?? "").toLowerCase().split(/[\s,;<>"'()[\]]+/).filter((w) => w.includes("@")))];
-  if (!words.length) return { error: "Paste at least one email" };
-  if (words.length > 200) return { error: "Add up to 200 people at a time" };
-  const ok = words.filter((w) => /^[^@\s]+@[^@\s]+$/.test(w) && w.endsWith(`@${SIGN_IN_DOMAIN}`));
-  const skipped = words.filter((w) => !ok.includes(w));
+  const { ok, skipped } = readEmails(String(form.get("emails") ?? ""));
+  if (!ok.length && !skipped.length) return { error: "Paste at least one email" };
+  if (ok.length > 200) return { error: "Add up to 200 people at a time" };
   let added = 0;
   let already = 0;
   for (const email of ok) {
