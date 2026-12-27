@@ -21,6 +21,7 @@ import {
   type Status,
 } from "@/lib/db";
 import { approverIds, canOpenSow, sowApprovers } from "@/lib/sow";
+import { isEncrypted } from "@/lib/sow-crypto";
 import { cardPulls, linkPullByUrl, weekPulls } from "@/lib/github";
 import { insertItems } from "@/lib/items";
 import { CRITERIA, REVIEW_SPACE, reviewSlots } from "@/lib/reviews";
@@ -92,8 +93,11 @@ async function saveSow(projectId: number, file: FormDataEntryValue | null, uploa
   if (!(file instanceof File) || !file.size) return;
   const type = SOW_TYPES[file.name.split(".").pop()?.toLowerCase() ?? ""];
   if (!type) throw new Error("The SOW must be a PDF, Word or Markdown file");
-  if (file.size > 10 * 1024 * 1024) throw new Error("The SOW must be 10 MB or smaller");
-  await files().put(`sow/${projectId}`, await file.arrayBuffer());
+  if (file.size > 10 * 1024 * 1024 + 64) throw new Error("The SOW must be 10 MB or smaller");
+  const bytes = await file.arrayBuffer();
+  // Encrypted in the browser (lib/sow-crypto.ts); a plain file never gets stored.
+  if (!isEncrypted(new Uint8Array(bytes, 0, Math.min(bytes.byteLength, 64)))) throw new Error("The SOW must be encrypted before upload");
+  await files().put(`sow/${projectId}`, bytes);
   await run(
     "UPDATE projects SET sow_name = ?, sow_size = ?, sow_type = ?, sow_owner = COALESCE(sow_owner, ?) WHERE id = ?",
     file.name.slice(0, 200),
@@ -359,7 +363,7 @@ export async function decideSowRequest(requestId: number, approve: boolean) {
     if (approvers.every((a) => a.id !== null && yes.has(a.id))) {
       await run("INSERT OR IGNORE INTO sow_grants (project_id, user_id) VALUES (?, ?)", project.id, req.user_id);
       await run("UPDATE sow_requests SET closed_at = datetime('now'), outcome = 'granted' WHERE id = ?", requestId);
-      await notify([req.user_id], project.id, `You can now open the SOW for “${project.name}”.`, `/projects/${project.id}?brief=1`);
+      await notify([req.user_id], project.id, `You can now open the SOW for “${project.name}”. Ask its uploader for the file password.`, `/projects/${project.id}?brief=1`);
     }
   }
   revalidatePath(`/projects/${project.id}`);

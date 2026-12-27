@@ -4,7 +4,8 @@ import { approverIds, canOpenSow, openSowRequests, sowApprovers } from "@/lib/so
 import { Lock, X } from "../../../icons";
 import { Avatar } from "../../avatar";
 import { whenLabel } from "../../dates";
-import { fileSize, SowFile } from "../../sow-file";
+import { fileSize } from "../../sow-file";
+import { SowOpen } from "../../sow-open";
 import { SowUpload } from "../../sow-upload";
 
 type Person = { id: number; name: string | null; email: string };
@@ -17,7 +18,7 @@ export async function SowSection({ project, me, canManage }: { project: Project;
     if (canManage) return <SowUpload projectId={project.id} file={null} />;
     return project.scope ? null : <p className="font-normal text-muted">No SOW uploaded</p>;
   }
-  const file = { name: project.sow_name, size: project.sow_size ?? 0 };
+  const file = { name: project.sow_name, size: project.sow_size ?? 0, type: project.sow_type ?? "application/octet-stream" };
   const [canOpen, approvers, requests, grants, opens] = await Promise.all([
     canOpenSow(me, project),
     sowApprovers(project),
@@ -53,7 +54,7 @@ export async function SowSection({ project, me, canManage }: { project: Project;
   return (
     <div className="flex flex-col gap-4">
       {canOpen ? (
-        keeper ? <SowUpload projectId={project.id} file={file} /> : <SowFile name={file.name} size={file.size} href={`/projects/${project.id}/sow`} />
+        keeper ? <SowUpload projectId={project.id} file={file} /> : <SowOpen projectId={project.id} name={file.name} size={file.size} type={file.type} />
       ) : (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line-strong p-3 font-normal">
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-list text-muted"><Lock size={18} /></span>

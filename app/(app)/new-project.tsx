@@ -2,12 +2,14 @@
 
 import { useRef, useState } from "react";
 import { createProject } from "@/app/actions";
+import { encryptFile, MIN_PASSWORD } from "@/lib/sow-crypto";
 import type { Person } from "@/lib/db";
 import { Plus, Upload, X } from "../icons";
 import { Avatar } from "./avatar";
 import { termChoices, termLabel, termOf } from "./dates";
 import { PersonPicker } from "./person-picker";
 import { SowFile, SOW_ACCEPT, sowProblem } from "./sow-file";
+import { SowPassword } from "./sow-password";
 
 const TEMPLATES = ["Kickoff meeting with team", "Confirm scope with client", "Set up repo and tools", "First mock presentation", "Final presentation"];
 
@@ -18,6 +20,7 @@ type Row = { id: number; text: string; template?: string };
 export function NewProject({ people, orgs, colors }: { people: Person[]; orgs: string[]; colors: string[] }) {
   const [lead, setLead] = useState<Person | undefined>();
   const [draft, setDraft] = useState(false);
+  const [password, setPassword] = useState("");
   const [rows, setRows] = useState<Row[]>([{ id: 0, text: "" }]);
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -27,7 +30,16 @@ export function NewProject({ people, orgs, colors }: { people: Person[]; orgs: s
   function clearFile() {
     if (fileInput.current) fileInput.current.value = "";
     setFile(null);
+    setPassword("");
   }
+
+  // The SOW is encrypted here before the form is sent; the server only accepts ciphertext.
+  async function submit(form: FormData) {
+    const sow = form.get("sow");
+    if (sow instanceof File && sow.size) form.set("sow", await encryptFile(sow, password));
+    await createProject(form);
+  }
+  const needsPassword = !!file && password.length < MIN_PASSWORD;
 
   function pickFile(f: File | undefined) {
     const problem = f ? sowProblem(f) : null;
@@ -51,7 +63,7 @@ export function NewProject({ people, orgs, colors }: { people: Person[]; orgs: s
         <Plus />New project
       </button>
       <div id="assign-project" popover="auto" className="modal">
-        <form action={createProject}>
+        <form action={submit}>
           <div className="modal-head">
             <h2 className="text-lg font-bold">New project</h2>
             <button type="button" popoverTarget="assign-project" popoverTargetAction="hide" aria-label="Close" className="btn-icon"><X size={18} /></button>
@@ -112,6 +124,7 @@ export function NewProject({ people, orgs, colors }: { people: Person[]; orgs: s
                 <input ref={fileInput} type="file" name="sow" accept={SOW_ACCEPT} className="sr-only" onChange={(e) => pickFile(e.target.files?.[0])} />
               </label>
               {fileError && <p role="alert" className="font-normal text-danger">{fileError}</p>}
+              {file && <SowPassword value={password} onChange={setPassword} />}
             </div>
 
             <div className="field">
@@ -168,9 +181,9 @@ export function NewProject({ people, orgs, colors }: { people: Person[]; orgs: s
           <div className="modal-foot">
             <button type="button" popoverTarget="assign-project" popoverTargetAction="hide" className="btn-secondary">Cancel</button>
             {draft ? (
-              <button className="btn-primary">Save draft</button>
+              <button className="btn-primary" disabled={needsPassword}>Save draft</button>
             ) : (
-              <button className="btn-primary" disabled={!lead}>{lead ? `Assign to ${lead.name?.split(" ")[0]}` : "Assign"}</button>
+              <button className="btn-primary" disabled={!lead || needsPassword}>{lead ? `Assign to ${lead.name?.split(" ")[0]}` : "Assign"}</button>
             )}
           </div>
         </form>
