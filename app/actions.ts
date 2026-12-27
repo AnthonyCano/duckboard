@@ -130,13 +130,14 @@ const SIGN_IN_DOMAIN = "uoregon.edu";
 export type AddResult = { added: number; already: number; skipped: string[] } | { error: string } | null;
 
 // Execs add people by email with a role in each club they run. People sign in with that email
-// and land in the right clubs. Adding never demotes an exec.
+// and land in the right clubs. Adding never demotes an exec. Emails can be pasted one per line,
+// comma or space separated, quoted CSV or straight from an email's To: line ("Ana <a@uoregon.edu>").
 export async function addPeople(_prev: AddResult, form: FormData): Promise<AddResult> {
   const me = await getUser();
   const roles = SPACES.map((s) => [s.id, text(form, `space-${s.id}`)] as const).filter(([, r]) => ROLES.includes(r as Role));
   if (!roles.length) return { error: "Pick a role in at least one club" };
   if (roles.some(([spaceId]) => me.roles[spaceId] !== "exec")) return { error: "You can only add people to clubs you run" };
-  const words = [...new Set(String(form.get("emails") ?? "").toLowerCase().split(/[\s,;<>]+/).filter((w) => w.includes("@")))];
+  const words = [...new Set(String(form.get("emails") ?? "").toLowerCase().split(/[\s,;<>"'()[\]]+/).filter((w) => w.includes("@")))];
   if (!words.length) return { error: "Paste at least one email" };
   if (words.length > 200) return { error: "Add up to 200 people at a time" };
   const ok = words.filter((w) => /^[^@\s]+@[^@\s]+$/.test(w) && w.endsWith(`@${SIGN_IN_DOMAIN}`));
