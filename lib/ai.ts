@@ -1,7 +1,7 @@
 // Turns typed rambles, recordings and photos of notes into week items with Workers AI.
 // worker.ts (the email handler) and plain node scripts import this too, so no Next.js
 // imports and no "@/" paths.
-import { cleanDrafts, type Draft } from "./items";
+import { cleanDrafts, type Draft, type KpiRef } from "./items";
 
 const TEXT_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 const VISION_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct";
@@ -211,5 +211,86 @@ export async function readImage(env: CloudflareEnv, image: ArrayBuffer, type: st
   } catch (e) {
     console.error("readImage", type, image.byteLength, e);
     throw e;
+  }
+}
+
+// ---- Smart KPI logging ----
+// An exec's done items are matched to their own KPIs: "Secured $500 from Acme" -> Funding secured +500.
+// The person checks every match before it saves (the email path applies them as-is).
+
+const STOP = new Set(["with", "from", "that", "this", "they", "their", "were", "have", "about", "into", "the", "and", "for", "who", "our", "next", "term", "within", "rated", "ready"]);
+const words = (t: string) => t.toLowerCase().match(/[a-z]{4,}/g)?.filter((w) => !STOP.has(w)).map((w) => w.slice(0, 5)) ?? [];
+
+// Offline matcher: the mock, and the fallback when the model fails. A shared word stem
+// ("secured", "posts", "applications") picks the KPI; the number in the item is the amount.
+export function heuristicKpis(drafts: Draft[], kpis: KpiRef[]): Draft[] {
+  const stems = kpis.map((k) => new Set(words(k.name)));
+  return drafts.map((d) => {
+    if (!d.done) return d;
+    const mine = new Set(words(d.body));
+    let best = -1;
+    let score = 0;
+    stems.forEach((s, i) => {
+      const n = [...s].filter((w) => mine.has(w)).length;
+      if (n > score) [best, score] = [i, n];
+    });
+    if (best < 0) return d;
+    const k = kpis[best];
+    const num = d.body.replace(/,(?=\d{3})/g, "").match(/\$?\s?(\d+(?:\.\d+)?)\s*(k\b)?\s*(%)?/i);
+    let amount = num ? Math.round(Number(num[1]) * (num[2] ? 1000 : 1)) : null;
+    if (amount === null && k.kind === "count") amount = 1;
+    if (amount === null || (k.kind === "percent" && amount > 100)) return d;
+    return { ...d, kpi: k.id, amount };
+  });
+}
+
+const KPI_PROMPT = `You match items from someone's weekly log to their own KPIs (key performance indicators).
+For each item, decide whether it is direct progress on one of the KPIs. Most items are not; only match when the item clearly moves that KPI.
+- kpi is the KPI's number from the list, or null.
+- amount is a whole number: for "adds up" KPIs, how much this item adds (dollars as a number, a count of things; 1 if the item is one thing); for "latest reading" KPIs, the new value the item states. If a reading has no number, use null for kpi.
+Reply with JSON only: {"matches":[{"item":1,"kpi":2,"amount":500}]}, one entry per item, in order.`;
+
+const MATCH_SCHEMA = {
+  type: "object",
+  properties: {
+    matches: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { item: { type: "integer" }, kpi: { type: ["integer", "null"] }, amount: { type: ["integer", "null"] } },
+        required: ["item", "kpi", "amount"],
+      },
+    },
+  },
+  required: ["matches"],
+};
+
+// Never fails: a broken model falls back to the offline matcher.
+export async function matchKpis(env: CloudflareEnv, drafts: Draft[], kpis: KpiRef[]): Promise<Draft[]> {
+  if (!kpis.length || !drafts.some((d) => d.done)) return drafts;
+  if (mocked(env)) return heuristicKpis(drafts, kpis);
+  const list = kpis.map((k, i) => `${i + 1}. ${k.name} (${k.kind === "count" || k.kind === "dollars" ? "adds up" : "latest reading"}, ${k.kind}, term target ${k.target})`).join("\n");
+  const items = drafts.map((d, i) => `${i + 1}. ${d.done ? "" : "(to-do, never matches) "}${d.body}`).join("\n");
+  try {
+    const out = await env.AI.run(TEXT_MODEL, {
+      messages: [{ role: "system", content: KPI_PROMPT }, { role: "user", content: `KPIs:\n${list}\n\nItems:\n${items}` }],
+      response_format: { type: "json_schema" as const, json_schema: MATCH_SCHEMA },
+      max_tokens: 1024,
+      temperature: 0.1,
+    });
+    let r = (out as { response?: unknown }).response;
+    if (typeof r === "string") r = JSON.parse(r.trim().replace(/^```(?:json)?\s*|\s*```$/g, ""));
+    const matches = (r as { matches?: { item: number; kpi: number | null; amount: number | null }[] })?.matches;
+    if (!Array.isArray(matches)) throw new Error("no matches array");
+    return drafts.map((d, i) => {
+      const m = matches.find((x) => x?.item === i + 1);
+      const k = m?.kpi ? kpis[m.kpi - 1] : undefined;
+      const amount = typeof m?.amount === "number" && Number.isFinite(m.amount) ? Math.max(0, Math.round(m.amount)) : null;
+      if (!d.done || !k || amount === null || (k.kind === "percent" && amount > 100)) return d;
+      return { ...d, kpi: k.id, amount };
+    });
+  } catch (e) {
+    console.error("matchKpis", e);
+    return heuristicKpis(drafts, kpis);
   }
 }

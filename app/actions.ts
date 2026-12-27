@@ -727,17 +727,48 @@ export async function saveReview(projectId: number, revieweeId: number, form: Fo
 function refreshWeek() {
   revalidatePath("/week");
   revalidatePath("/exec");
+  revalidatePath("/people/[id]", "page");
 }
 
 // Anyone's own items, in the space they're looking at.
-export async function setItemDone(itemId: number, done: boolean) {
+// An item that counts toward a KPI carries its amount with it: undone or deleted takes it back off
+// that week's count; done again adds it to this week. ponytail: a level or percent reading stays as set.
+async function ownItem(itemId: number) {
   const user = await getUser();
-  await run("UPDATE week_items SET week = ? WHERE id = ? AND user_id = ? AND space_id = ?", done ? weekOf() : null, itemId, user.id, user.space);
+  const item = await first<{ week: string | null; kpi_id: number | null; kpi_amount: number | null; kind: string | null }>(
+    `SELECT i.week, i.kpi_id, i.kpi_amount, k.kind FROM week_items i LEFT JOIN exec_kpis k ON k.id = i.kpi_id
+     WHERE i.id = ? AND i.user_id = ? AND i.space_id = ?`,
+    itemId,
+    user.id,
+    user.space,
+  );
+  return { user, item };
+}
+
+async function moveKpi(item: { kpi_id: number | null; kpi_amount: number | null; kind: string | null }, week: string, sign: 1 | -1) {
+  if (!item.kpi_id || !item.kpi_amount || (item.kind !== "count" && item.kind !== "dollars")) return;
+  await run(
+    `INSERT INTO exec_kpi_counts (kpi_id, week, amount) VALUES (?1, ?2, MAX(?3, 0))
+     ON CONFLICT (kpi_id, week) DO UPDATE SET amount = MAX(amount + ?3, 0)`,
+    item.kpi_id,
+    week,
+    sign * item.kpi_amount,
+  );
+}
+
+export async function setItemDone(itemId: number, done: boolean) {
+  const { user, item } = await ownItem(itemId);
+  if (!item || (item.week !== null) === done) return;
+  const week = done ? weekOf() : null;
+  await run("UPDATE week_items SET week = ? WHERE id = ? AND user_id = ? AND space_id = ?", week, itemId, user.id, user.space);
+  await moveKpi(item, done ? week! : item.week!, done ? 1 : -1);
   refreshWeek();
 }
 
 export async function deleteItem(itemId: number) {
-  const user = await getUser();
+  const { user, item } = await ownItem(itemId);
+  if (!item) return;
+  if (item.week) await moveKpi(item, item.week, -1);
   await run("DELETE FROM week_items WHERE id = ? AND user_id = ? AND space_id = ?", itemId, user.id, user.space);
   refreshWeek();
 }

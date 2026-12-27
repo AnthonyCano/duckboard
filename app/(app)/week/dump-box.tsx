@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { addText, draftAudio, draftImage, saveDrafts, type AddResult } from "@/app/week-actions";
-import { MAX_BODY } from "@/lib/items";
+import { type KpiRef, MAX_BODY } from "@/lib/items";
 import { Camera, Check, Loader, Mail, Mic, X } from "../../icons";
 import { CaptureError, clock, shrinkImage, startRecording, type Recording } from "./capture";
 
-type Row = { id: number; body: string; done: boolean };
+type Row = { id: number; body: string; done: boolean; kpi?: number | null; amount?: number | null };
 type Source = "text" | "audio" | "image";
 
 const plural = (n: number) => `${n} item${n === 1 ? "" : "s"}`;
@@ -16,7 +16,7 @@ const foot = "pointer-coarse:h-11 max-sm:flex-1";
 // Type, dictate, record or photograph your week. A clean list saves at once; anything else comes
 // back as a list to check first. The textarea is focused on load so dictation apps (Wispr Flow and
 // the like) type straight in. Cmd/Ctrl+Enter adds as done.
-export function DumpBox({ email }: { email?: string } = {}) {
+export function DumpBox({ email, kpis = [] }: { email?: string; kpis?: KpiRef[] } = {}) {
   const [text, setText] = useState("");
   const [rows, setRows] = useState<Row[] | null>(null);
   const [status, setStatus] = useState("");
@@ -128,7 +128,7 @@ export function DumpBox({ email }: { email?: string } = {}) {
   function save() {
     if (busy || !keep.length) return;
     const from = source.current;
-    run("Saving…", from, () => saveDrafts(keep.map(({ body, done }) => ({ body: body.trim(), done }))));
+    run("Saving…", from, () => saveDrafts(keep.map(({ body, done, kpi, amount }) => ({ body: body.trim(), done, kpi: done ? kpi ?? null : null, amount: done ? amount ?? null : null }))));
   }
 
   const edit = (id: number, patch: Partial<Row>) => setRows((rs) => rs && rs.map((r) => (r.id === id ? { ...r, ...patch } : r)));
@@ -158,7 +158,7 @@ export function DumpBox({ email }: { email?: string } = {}) {
       {rows ? (
         <ul className="-mx-4 border-y border-line">
           {rows.map((r, i) => (
-            <li key={r.id} className="flex items-center gap-2 border-b border-line px-4 py-1.5 last:border-b-0">
+            <li key={r.id} className="flex flex-wrap items-center gap-x-2 border-b border-line px-4 py-1.5 last:border-b-0">
               <button
                 type="button"
                 aria-pressed={r.done}
@@ -185,6 +185,7 @@ export function DumpBox({ email }: { email?: string } = {}) {
               <button type="button" aria-label={`Remove: ${r.body}`} disabled={pending} onClick={() => remove(r.id)} className="btn-icon -mr-2 shrink-0 hover:text-danger pointer-coarse:size-11">
                 <X size={16} />
               </button>
+              {kpis.length > 0 && r.done && <KpiPick row={r} index={i} kpis={kpis} disabled={pending} onChange={(patch) => edit(r.id, patch)} />}
             </li>
           ))}
         </ul>
@@ -261,6 +262,56 @@ export function DumpBox({ email }: { email?: string } = {}) {
             <Mail size={14} className="shrink-0" />{email}
           </a>
         </div>
+      )}
+    </div>
+  );
+}
+
+// Which of the exec's KPIs a done item counts toward, suggested by the AI and editable here.
+// Counts and dollars add the amount to this week; levels and percents set the reading.
+function KpiPick({ row, index, kpis, disabled, onChange }: {
+  row: Row; index: number; kpis: KpiRef[]; disabled: boolean; onChange: (patch: Partial<Row>) => void;
+}) {
+  const k = kpis.find((x) => x.id === row.kpi);
+  const adds = k?.kind === "count" || k?.kind === "dollars";
+  return (
+    <div className="flex w-full flex-wrap items-center gap-2 pb-1 pl-9 text-[13px] text-muted pointer-coarse:pl-11">
+      <label className="flex items-center gap-2">
+        Counts toward
+        <select
+          value={row.kpi ?? ""}
+          disabled={disabled}
+          aria-label={`KPI for item ${index + 1}`}
+          onChange={(e) => {
+            const id = Number(e.target.value) || null;
+            const next = kpis.find((x) => x.id === id);
+            onChange({ kpi: id, amount: id ? row.amount ?? (next?.kind === "count" ? 1 : null) : null });
+          }}
+          className="h-8 max-w-56 py-0 text-[13px] text-ink"
+        >
+          <option value="">No KPI</option>
+          {kpis.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+        </select>
+      </label>
+      {k && (
+        <label className="flex items-center gap-1.5">
+          {adds ? "Adds" : "Now"}
+          <span className="flex h-8 w-24 items-center rounded-lg border border-line-strong bg-surface focus-within:border-accent">
+            {k.kind === "dollars" && <span className="pl-2" aria-hidden>$</span>}
+            <input
+              type="number"
+              inputMode="numeric"
+              min={0}
+              max={k.kind === "percent" ? 100 : undefined}
+              value={row.amount ?? ""}
+              disabled={disabled}
+              aria-label={`Amount for item ${index + 1}`}
+              onChange={(e) => onChange({ amount: e.target.value === "" ? null : Math.max(0, Math.round(Number(e.target.value))) })}
+              className="h-full w-full min-w-0 border-0 bg-transparent px-2 text-right font-semibold text-ink tabular-nums outline-none focus:ring-0"
+            />
+            {k.kind === "percent" && <span className="pr-2" aria-hidden>%</span>}
+          </span>
+        </label>
       )}
     </div>
   );

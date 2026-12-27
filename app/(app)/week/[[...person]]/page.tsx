@@ -1,40 +1,15 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { notFound } from "next/navigation";
-import { addPull, addPulls, addSeatKpis, bumpKpi, deleteItem, deleteKpi, saveKpi, setItemDone, setKpi } from "@/app/actions";
+import { addPull, addPulls, addSeatKpis, bumpKpi, deleteKpi, saveKpi, setKpi } from "@/app/actions";
 import { all, first, getUser, type Person } from "@/lib/db";
 import { weekPulls, type WeekPull } from "@/lib/github";
 import { execKpis, type ExecKpi, kpiValue } from "@/lib/kpi";
 import { addsUp, KINDS, SEATS } from "@/lib/seats";
-import { Check, Minus, Plus, X } from "../../../icons";
+import { Minus, Plus, X } from "../../../icons";
 import { Avatar } from "../../avatar";
 import { shortDate, termLabel, termOf, termStart, weekOf } from "../../dates";
 import { DumpBox } from "../dump-box";
-
-type Item = { id: number; body: string; week: string | null };
-
-function ItemRow({ item, mine }: { item: Item; mine: boolean }) {
-  const done = item.week !== null;
-  const box = `grid h-5 w-5 shrink-0 place-items-center rounded-md border ${done ? "border-ok bg-ok text-white" : "border-line-strong bg-surface"}`;
-  return (
-    <li className="group flex items-start gap-3 border-b border-line px-4 py-2.5 last:border-b-0">
-      {mine ? (
-        <form action={setItemDone.bind(null, item.id, !done)} className="-m-1.5 flex">
-          <button aria-label={done ? `Move back to to-do: ${item.body}` : `Mark done: ${item.body}`} className="p-1.5 [&>span]:transition-colors hover:[&>span]:border-accent">
-            <span className={box}>{done && <Check size={14} />}</span>
-          </button>
-        </form>
-      ) : (
-        <span className={`mt-px ${done ? box : "mx-1.5 mt-[calc(0.5lh-4px)] h-2 w-2 shrink-0 rounded-full bg-line-strong"}`} aria-hidden>{done && <Check size={14} />}</span>
-      )}
-      <span className="min-w-0 flex-1 break-words">{item.body}</span>
-      {mine && (
-        <form action={deleteItem.bind(null, item.id)} className="-my-1.5 flex">
-          <button aria-label={`Delete: ${item.body}`} className="btn-icon h-8 w-8 hover:text-danger pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 focus-visible:opacity-100"><X size={14} /></button>
-        </form>
-      )}
-    </li>
-  );
-}
+import { type Item, ItemRow, Meter } from "../log-parts";
 
 function List({ title, items, mine, empty }: { title: string; items: Item[]; mine: boolean; empty: string }) {
   return (
@@ -67,27 +42,6 @@ function Pulls({ pulls }: { pulls: WeekPull[] }) {
         ))}
       </ul>
     </section>
-  );
-}
-
-// Where the KPI stands against its term target. Single series: no legend, the numbers sit beside it.
-function Meter({ k }: { k: ExecKpi }) {
-  const total = k.total ?? 0;
-  const pct = Math.min(100, Math.round((total / k.target) * 100));
-  const met = total >= k.target;
-  return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="font-medium">{k.name}</span>
-        <span className="flex shrink-0 items-center gap-1 text-[13px] text-ink-2 tabular-nums">
-          {met && <Check size={14} className="text-ok" />}
-          {k.total === null ? <span className="text-muted">Not set</span> : <span><span className="font-semibold text-ink">{kpiValue(k.kind, k.total)}</span> of {kpiValue(k.kind, k.target)}</span>}
-        </span>
-      </div>
-      <div className="h-1.5 overflow-hidden rounded-full bg-[#eef0f3]" role="progressbar" aria-label={k.name} aria-valuenow={total} aria-valuemin={0} aria-valuemax={k.target}>
-        <div className={`h-full rounded-full ${met ? "bg-[#1f7a55]" : "bg-accent"}`} style={{ width: `${pct}%` }} />
-      </div>
-    </div>
   );
 }
 
@@ -204,9 +158,10 @@ export default async function Week({ params }: PageProps<"/week/[[...person]]">)
   const from = termStart(term);
   const [items, kpis, pulls] = await Promise.all([
     all<Item>(
-      `SELECT id, body, week FROM week_items
-       WHERE space_id = ? AND user_id = ? AND (week IS NULL OR week >= ?)
-       ORDER BY week DESC, created_at, id`,
+      `SELECT i.id, i.body, i.week, k.name AS kpi_name, k.kind AS kpi_kind, i.kpi_amount
+       FROM week_items i LEFT JOIN exec_kpis k ON k.id = i.kpi_id
+       WHERE i.space_id = ? AND i.user_id = ? AND (i.week IS NULL OR i.week >= ?)
+       ORDER BY i.week DESC, i.created_at, i.id`,
       user.space,
       personId,
       from,
@@ -229,7 +184,7 @@ export default async function Week({ params }: PageProps<"/week/[[...person]]">)
 
       <div className={`grid items-start gap-8 ${exec ? "md:grid-cols-[minmax(0,1fr)_18rem]" : ""}`}>
         <div className="flex flex-col gap-8">
-          {mine && <DumpBox email={(getCloudflareContext().env.WEEK_EMAIL as string) || undefined} />}
+          {mine && <DumpBox email={(getCloudflareContext().env.WEEK_EMAIL as string) || undefined} kpis={kpis.map(({ id, name, kind, target }) => ({ id, name, kind, target }))} />}
           {pulls.length > 0 && <Pulls pulls={pulls} />}
           <List title="Done this week" items={items.filter((i) => i.week === week)} mine={mine} empty="Nothing logged yet" />
           <List title="To-do" items={todo} mine={mine} empty="Nothing on the list" />

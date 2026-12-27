@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { unlinkGithub } from "@/app/actions";
-import { first, getUser, spaceName } from "@/lib/db";
+import { all, first, getUser, spaceName } from "@/lib/db";
 import { githubOn, githubStats } from "@/lib/github";
-import { canSeePerson, ledProjects, pct, personProjects, rate, sum, type CardStats } from "@/lib/kpi";
+import { canSeePerson, execKpis, ledProjects, pct, personProjects, rate, sum, type CardStats } from "@/lib/kpi";
+import { SEATS } from "@/lib/seats";
 import { CRITERIA, reviewsAbout, type Review } from "@/lib/reviews";
 import { Avatar } from "../../avatar";
-import { prevTerm, termLabel, termOf } from "../../dates";
+import { prevTerm, shortDate, termLabel, termOf, termStart, weekOf } from "../../dates";
+import { type Item, ItemRow, Meter } from "../../week/log-parts";
 import { CardOutcomes } from "../../on-time-chart";
 
 // This term against last term, signed, naming both. Green when it's good news.
@@ -69,8 +71,8 @@ export default async function Person({ params }: PageProps<"/people/[id]">) {
   const id = Number((await params).id);
   const viewer = await getUser();
   if (!(await canSeePerson(viewer, id))) notFound();
-  const person = await first<{ id: number; name: string; email: string; role: string }>(
-    `SELECT u.id, u.name, u.email, s.role FROM users u JOIN space_members s ON s.user_id = u.id AND s.space_id = ?
+  const person = await first<{ id: number; name: string; email: string; role: string; seat: string | null }>(
+    `SELECT u.id, u.name, u.email, s.role, s.seat FROM users u JOIN space_members s ON s.user_id = u.id AND s.space_id = ?
      WHERE u.id = ?`,
     viewer.space,
     id,
@@ -84,6 +86,25 @@ export default async function Person({ params }: PageProps<"/people/[id]">) {
   ]);
   const ghStats = gh ? await githubStats(gh.login, projects.map((p) => p.id)) : null;
   const self = viewer.id === id;
+  // The weekly log and KPIs follow the Weekly log page's rule: yourself, or an exec reading anyone's.
+  const seesLog = self || !!viewer.is_exec;
+  const from = termStart(termOf());
+  const [logItems, kpis] = seesLog
+    ? await Promise.all([
+        all<Item>(
+          `SELECT i.id, i.body, i.week, k.name AS kpi_name, k.kind AS kpi_kind, i.kpi_amount
+           FROM week_items i LEFT JOIN exec_kpis k ON k.id = i.kpi_id
+           WHERE i.space_id = ? AND i.user_id = ? AND (i.week IS NULL OR i.week >= ?)
+           ORDER BY i.week DESC, i.created_at, i.id`,
+          viewer.space,
+          id,
+          from,
+        ),
+        person.role === "exec" ? execKpis(viewer.space, weekOf(), from, id) : Promise.resolve([]),
+      ])
+    : [[], []];
+  const logWeeks = Object.entries(Object.groupBy(logItems.filter((i) => i.week), (i) => i.week!)) as [string, Item[]][];
+  const todoCount = logItems.filter((i) => i.week === null).length;
   const asLead = reviews.filter((r) => r.as_lead);
   const asMember = reviews.filter((r) => !r.as_lead);
   const led = projects.filter((p) => p.role === "lead");
@@ -140,6 +161,41 @@ export default async function Person({ params }: PageProps<"/people/[id]">) {
           <span className="text-muted">of {projects.length} {projects.length === 1 ? "project" : "projects"}</span>
         </Tile>
       </dl>
+
+      {seesLog && (logWeeks.length > 0 || todoCount > 0 || kpis.length > 0) && (
+        <div className={`grid items-start gap-8 ${kpis.length ? "md:grid-cols-[minmax(0,1fr)_20rem]" : ""}`}>
+          <section className="flex flex-col gap-3">
+            <h2 className="flex items-baseline gap-2 text-[15px] font-semibold">
+              Weekly log<span className="text-[13px] font-normal text-muted">{termLabel(termOf())}{todoCount > 0 && ` · ${todoCount} to-do`}</span>
+            </h2>
+            {logWeeks.length ? (
+              <div className="card">
+                {logWeeks.map(([w, list], i) => (
+                  <details key={w} open={i === 0} className="group border-b border-line last:border-b-0">
+                    <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 hover:bg-bg [&::-webkit-details-marker]:hidden">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="shrink-0 text-muted transition-transform duration-150 group-open:rotate-90" aria-hidden><path d="m9 6 6 6-6 6" /></svg>
+                      <span className="flex-1 font-medium">Week of {shortDate(w)}</span>
+                      <span className="text-[13px] text-muted tabular-nums">{list.length} done</span>
+                    </summary>
+                    <ul className="border-t border-line">{list.map((it) => <ItemRow key={it.id} item={it} mine={false} />)}</ul>
+                  </details>
+                ))}
+              </div>
+            ) : (
+              <p className="text-muted">Nothing logged this term</p>
+            )}
+          </section>
+          {kpis.length > 0 && (
+            <section className="card flex flex-col">
+              <h2 className="flex items-baseline justify-between gap-3 px-4 pt-4 pb-1 text-[15px] font-semibold">
+                KPIs<span className="text-[13px] font-normal text-muted">{person.seat ?? termLabel(termOf())}</span>
+              </h2>
+              {person.seat && SEATS[person.seat] && <p className="border-b border-line px-4 pb-3 text-[13px] text-ink-2">{SEATS[person.seat].north}</p>}
+              {kpis.map((k) => <div key={k.id} className="border-b border-line px-4 py-3.5 last:border-b-0"><Meter k={k} /></div>)}
+            </section>
+          )}
+        </div>
+      )}
 
       <section className="card flex flex-col gap-5 p-5">
         <h2 className="text-[15px] font-semibold">Cards by project</h2>
