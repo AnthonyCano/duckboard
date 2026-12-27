@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { all, getUser } from "@/lib/db";
 import { Avatar } from "../avatar";
-import { shortDate, sqlToWall, termLabel } from "../dates";
+import { shortDate, sqlToWall, termLabel, weekOf } from "../dates";
 
 const day = (sql: string) => shortDate(sqlToWall(sql));
 const daysBetween = (a: string, b: string) => Math.ceil((Date.parse(`${b.replace(" ", "T")}Z`) - Date.parse(`${a.replace(" ", "T")}Z`)) / 86_400_000);
@@ -50,14 +50,16 @@ async function Team({ project }: { project: { id: number; name: string; org: str
        WHERE t.project_id = ? AND t.status != 'done' AND t.due_at < datetime('now') ORDER BY t.due_at`,
       project.id,
     ),
-    all<{ id: number; title: string; done_at: string; original_due_at: string | null; who: string | null }>(
-      `SELECT t.id, t.title, t.done_at, t.original_due_at, COALESCE(u.name, u.email) AS who FROM tasks t LEFT JOIN users u ON u.id = t.assignee_id
+    all<{ id: number; title: string; done_at: string; original_due_at: string | null; uid: number | null; name: string | null; email: string | null }>(
+      `SELECT t.id, t.title, t.done_at, t.original_due_at, u.id AS uid, u.name, u.email FROM tasks t LEFT JOIN users u ON u.id = t.assignee_id
        WHERE t.project_id = ? AND t.status = 'done' AND t.done_at IS NOT NULL ORDER BY t.done_at DESC`,
       project.id,
     ),
   ]);
   const now = new Date().toISOString().slice(0, 19).replace("T", " ");
   const card = (id: number) => `/projects/${project.id}?card=${id}`;
+  // Finished cards by the week they were done in (Pacific), newest week first.
+  const weeks = Object.entries(Object.groupBy(done, (t) => weekOf(new Date(`${t.done_at.replace(" ", "T")}Z`))) as Record<string, typeof done>);
 
   return (
     <section className="flex flex-col gap-5">
@@ -98,10 +100,10 @@ async function Team({ project }: { project: { id: number; name: string; org: str
           <ul className="card">
             {open.map((t) => (
               <li key={t.id} className="border-b border-line last:border-0">
-                <Link href={card(t.id)} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 hover:bg-bg">
-                  <span className="min-w-0 flex-1 font-medium">{t.title}</span>
-                  <span className="text-ink-2">{t.who ?? "Unassigned"}</span>
-                  <span className="w-44 text-right font-semibold text-danger tabular-nums">Due {day(t.due_at)} · {daysBetween(t.due_at, now)}d late</span>
+                <Link href={card(t.id)} className="flex flex-col gap-0.5 px-4 py-3 hover:bg-bg sm:flex-row sm:items-center sm:gap-3">
+                  <span className="min-w-0 font-medium sm:flex-1">{t.title}</span>
+                  <span className="shrink-0 text-ink-2">{t.who ?? "Unassigned"}</span>
+                  <span className="font-semibold text-danger tabular-nums">Due {day(t.due_at)} · {daysBetween(t.due_at, now)} {daysBetween(t.due_at, now) === 1 ? "day" : "days"} late</span>
                 </Link>
               </li>
             ))}
@@ -111,29 +113,30 @@ async function Team({ project }: { project: { id: number; name: string; org: str
 
       <div className="flex flex-col gap-2.5">
         <h2 className="text-[15px] font-semibold">Done so far <span className="font-normal text-muted tabular-nums">{done.length}</span></h2>
-        {done.length === 0 ? <p className="text-muted">Nothing done yet</p> : (
-          <div className="card overflow-x-auto">
-            <table className="whitespace-nowrap">
-              <thead><tr><th>Done</th><th>Card</th><th>Who</th><th>Due</th><th>Result</th></tr></thead>
-              <tbody>
-                {done.map((t) => {
-                  const late = t.original_due_at && t.done_at > t.original_due_at ? daysBetween(t.original_due_at, t.done_at) : 0;
-                  return (
-                    <tr key={t.id}>
-                      <td className="tabular-nums">{day(t.done_at)}</td>
-                      <td className="max-w-md truncate"><Link href={card(t.id)} className="font-medium hover:text-accent hover:underline">{t.title}</Link></td>
-                      <td className="text-ink-2">{t.who ?? "Unassigned"}</td>
-                      <td className="tabular-nums text-ink-2">{t.original_due_at ? day(t.original_due_at) : "No due date"}</td>
-                      <td className={late ? "font-semibold text-danger tabular-nums" : "text-ink-2"}>
-                        {!t.original_due_at ? "" : late ? `${late}d late` : "On time"}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+        {done.length === 0 ? <p className="text-muted">Nothing done yet</p> : <div className="flex flex-col gap-5">{weeks.map(([week, cards]) => (
+          <div key={week} className="flex flex-col gap-1.5">
+            <h3 className="text-[13px] text-muted">Week of {shortDate(week)} · {cards.length} done</h3>
+            <ul className="card">
+              {cards.map((t) => {
+                const late = t.original_due_at && t.done_at > t.original_due_at ? daysBetween(t.original_due_at, t.done_at) : 0;
+                return (
+                  <li key={t.id} className="border-b border-line last:border-0">
+                    <Link href={card(t.id)} className="grid grid-cols-[3rem_1fr] items-center gap-x-3 gap-y-1 px-4 py-2.5 hover:bg-bg sm:flex">
+                      <span className="shrink-0 text-[13px] text-muted tabular-nums sm:w-12">{day(t.done_at)}</span>
+                      <span className="min-w-0 font-medium sm:flex-1 sm:truncate">{t.title}</span>
+                      <span className="col-start-2 flex items-center gap-3 sm:contents">
+                      {late > 0 && <span className="shrink-0 text-[13px] font-semibold text-danger tabular-nums">{late} {late === 1 ? "day" : "days"} late</span>}
+                      <span className="flex w-36 shrink-0 items-center gap-2 text-ink-2">
+                        {t.uid ? <><Avatar person={{ name: t.name, email: t.email ?? "" }} size={22} /><span className="truncate">{t.name ?? t.email}</span></> : <span className="text-muted">Unassigned</span>}
+                      </span>
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
           </div>
-        )}
+        ))}</div>}
       </div>
     </section>
   );
