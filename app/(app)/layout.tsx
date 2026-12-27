@@ -1,7 +1,7 @@
 import { setSpace } from "@/app/actions";
 import { all, first, getUser, SPACES } from "@/lib/db";
 import { REVIEW_SPACE, reviewSlots } from "@/lib/reviews";
-import { Bell, Calendar, Chart, CheckSquare, Flag, Grid, Logo, Person, Star } from "../icons";
+import { Bell, Calendar, Chart, CheckSquare, Flag, Grid, Logo, Person, PersonPlus, Star } from "../icons";
 import { Avatar } from "./avatar";
 import { NavLink } from "./nav-link";
 import { NavShell } from "./nav-shell";
@@ -58,6 +58,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           {slots.length > 0 && <NavLink href="/reviews" icon={<Star />} count={toReview}>Reviews</NavLink>}
           <NavLink href="/week" icon={<Calendar />}>My week</NavLink>
           {!!user.is_exec && <NavLink href="/exec" icon={<Chart />}>Exec overview</NavLink>}
+          {!!user.is_exec && <NavLink href="/invite" icon={<PersonPlus />}>Invite people</NavLink>}
           <NavLink href="/notifications" icon={<Bell />} count={unread?.n}>Notifications</NavLink>
         </div>
 

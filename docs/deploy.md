@@ -18,7 +18,7 @@
    npx wrangler d1 execute duckboard --remote --command "INSERT INTO users (email) VALUES ('you@example.com'); INSERT INTO space_members (space_id, user_id, role) SELECT s.id, u.id, 'exec' FROM users u, spaces s WHERE u.email = 'you@example.com'"
    ```
 
-   Invite everyone else from `/exec`.
+   Invite everyone else from Invite people.
 
 ## GitHub App (optional)
 

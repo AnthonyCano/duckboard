@@ -1,12 +1,10 @@
 import Link from "next/link";
-import { headers } from "next/headers";
 import { notFound } from "next/navigation";
-import { createInvite, deleteInvite, setRole } from "@/app/actions";
+import { setRole } from "@/app/actions";
 import { execKpis, kpiValue } from "@/lib/kpi";
-import { all, COLORS, getUser, people, type Role, SPACES, spaceName, STATS, type Stats } from "@/lib/db";
-import { Copy, X } from "../../icons";
+import { all, COLORS, getUser, people, type Role, spaceName, STATS, type Stats } from "@/lib/db";
+import { X } from "../../icons";
 import { Avatar } from "../avatar";
-import { CopyButton } from "../copy-button";
 import { NewProject } from "../new-project";
 import { RoleSelect } from "./role-select";
 import { SeatSelect } from "./seat-select";
@@ -17,13 +15,10 @@ export default async function Exec() {
   const user = await getUser();
   if (!user.is_exec) notFound();
 
-  const host = (await headers()).get("host") ?? "localhost:3000";
-  const origin = `${host.startsWith("localhost") ? "http" : "https"}://${host}`;
-  const mySpaces = SPACES.filter((s) => user.roles[s.id] === "exec");
 
   const week = weekOf();
   const term = termOf();
-  const [projects, team, directory, inviteRows, execs, execKpiRows] = await Promise.all([
+  const [projects, team, directory, execs, execKpiRows] = await Promise.all([
     all<{ id: number; name: string; org: string; archived: number; closed_at: string | null; term: number | null; published_at: string | null; lead: string | null } & Stats>(
       `SELECT p.id, p.name, p.org, p.archived, p.closed_at, p.term, p.published_at, COALESCE(u.name, u.email) AS lead, ${STATS}
        FROM projects p LEFT JOIN users u ON u.id = p.lead_id LEFT JOIN tasks t ON t.project_id = p.id
@@ -44,13 +39,6 @@ export default async function Exec() {
       user.space,
     ),
     people(user.space),
-    // Links that touch any space this exec runs.
-    all<{ code: string; space_id: number; role: Role }>(
-      `SELECT code, space_id, role FROM invites
-       WHERE code IN (SELECT code FROM invites WHERE space_id IN (${mySpaces.map(() => "?").join(",")}))
-       ORDER BY created_at, space_id`,
-      ...mySpaces.map((s) => s.id),
-    ),
     all<{ id: number; email: string; name: string; seat: string | null; week_done: number; term_done: number; todo: number }>(
       `SELECT u.id, u.email, u.name, s.seat,
          COUNT(CASE WHEN i.week = ?2 THEN 1 END) AS week_done,
@@ -66,9 +54,6 @@ export default async function Exec() {
     ),
     execKpis(user.space, week, termStart(term)),
   ]);
-  const invites = Object.values(
-    Object.groupBy(inviteRows, (r) => r.code) as Record<string, typeof inviteRows>,
-  ).map((rows) => ({ code: rows[0].code, label: rows.map((r) => `${spaceName(r.space_id)} ${r.role}`).join(" · ") }));
   const orgs = [...new Set(projects.map((p) => p.org))].sort();
 
   const active = projects.filter((p) => !p.archived);
@@ -216,36 +201,6 @@ export default async function Exec() {
       </div>
       </section>
 
-      <section className="flex flex-col gap-3.5">
-        <h2 className="text-[15px] font-semibold">Invite links</h2>
-        <div className="card flex flex-col">
-          {invites.map((i) => {
-            const link = `${origin}/join?code=${i.code}`;
-            return (
-              <div key={i.code} className="flex flex-wrap items-center gap-2 border-b border-line p-4">
-                <span className="min-w-40 flex-1 font-medium">{i.label}</span>
-                <input value={link} readOnly className="min-w-0 flex-[2] font-mono text-xs" aria-label={`Invite link: ${i.label}`} />
-                <CopyButton text={link}><Copy />Copy link</CopyButton>
-                <form action={deleteInvite.bind(null, i.code)}>
-                  <button className="btn-icon hover:text-danger" aria-label={`Delete link: ${i.label}`}><X /></button>
-                </form>
-              </div>
-            );
-          })}
-          <form action={createInvite} className="flex flex-wrap items-end gap-3.5 p-4">
-            {mySpaces.map((s) => (
-              <label key={s.id} className="field min-w-44 flex-1">{s.name}
-                <select name={`space-${s.id}`} defaultValue={s.id === user.space ? "member" : ""}>
-                  <option value="">Not included</option>
-                  <option value="member">Member</option>
-                  <option value="exec">Exec</option>
-                </select>
-              </label>
-            ))}
-            <button className="btn-primary">Create link</button>
-          </form>
-        </div>
-      </section>
     </div>
   );
 }

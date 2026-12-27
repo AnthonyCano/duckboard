@@ -144,7 +144,7 @@ export async function createInvite(form: FormData) {
     if (me.roles[spaceId] !== "exec") throw new Error("Forbidden");
     await run("INSERT INTO invites (code, space_id, role) VALUES (?, ?, ?)", code, spaceId, role);
   }
-  revalidatePath("/exec");
+  revalidatePath("/invite");
 }
 
 // Any exec in one of the link's spaces can retire it.
@@ -153,7 +153,7 @@ export async function deleteInvite(code: string) {
   const spaces = await all<{ space_id: number }>("SELECT space_id FROM invites WHERE code = ?", code);
   if (!spaces.some((s) => me.roles[s.space_id] === "exec")) throw new Error("Forbidden");
   await run("DELETE FROM invites WHERE code = ?", code);
-  revalidatePath("/exec");
+  revalidatePath("/invite");
 }
 
 // Change someone's role in the current space, or remove them from it (null).
