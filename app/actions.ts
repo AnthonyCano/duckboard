@@ -156,6 +156,14 @@ export async function deleteInvite(code: string) {
   revalidatePath("/invite");
 }
 
+// Add someone from the current space to another space you also run, as a member.
+export async function addToSpace(userId: number, spaceId: number) {
+  const me = await requireExec(spaceId);
+  if (!(await inSpace(userId, me.space))) throw new Error("Forbidden");
+  await run("INSERT INTO space_members (space_id, user_id, role) VALUES (?, ?, 'member') ON CONFLICT DO NOTHING", spaceId, userId);
+  revalidatePath("/exec");
+}
+
 // Change someone's role in the current space, or remove them from it (null).
 export async function setRole(userId: number, role: Role | null) {
   const me = await requireExec();

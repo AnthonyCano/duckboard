@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { setRole } from "@/app/actions";
+import { addToSpace, setRole } from "@/app/actions";
 import { execKpis, kpiValue } from "@/lib/kpi";
-import { all, COLORS, getUser, people, type Role, spaceName, STATS, type Stats } from "@/lib/db";
+import { all, COLORS, getUser, people, type Role, SPACES, spaceName, STATS, type Stats } from "@/lib/db";
 import { X } from "../../icons";
 import { Avatar } from "../avatar";
 import { NewProject } from "../new-project";
@@ -16,9 +16,11 @@ export default async function Exec() {
   if (!user.is_exec) notFound();
 
 
+  // Other spaces this exec also runs: people here can be added to them as members.
+  const otherSpaces = SPACES.filter((s) => s.id !== user.space && user.roles[s.id] === "exec");
   const week = weekOf();
   const term = termOf();
-  const [projects, team, directory, execs, execKpiRows] = await Promise.all([
+  const [projects, team, directory, execs, execKpiRows, otherRows] = await Promise.all([
     all<{ id: number; name: string; org: string; archived: number; closed_at: string | null; term: number | null; published_at: string | null; lead: string | null } & Stats>(
       `SELECT p.id, p.name, p.org, p.archived, p.closed_at, p.term, p.published_at, COALESCE(u.name, u.email) AS lead, ${STATS}
        FROM projects p LEFT JOIN users u ON u.id = p.lead_id LEFT JOIN tasks t ON t.project_id = p.id
@@ -53,7 +55,14 @@ export default async function Exec() {
       termStart(term),
     ),
     execKpis(user.space, week, termStart(term)),
+    otherSpaces.length
+      ? all<{ user_id: number; space_id: number; role: Role }>(
+          `SELECT user_id, space_id, role FROM space_members WHERE space_id IN (${otherSpaces.map(() => "?").join(",")})`,
+          ...otherSpaces.map((s) => s.id),
+        )
+      : [],
   ]);
+  const roleIn = new Map(otherRows.map((r) => [`${r.user_id}:${r.space_id}`, r.role]));
   const orgs = [...new Set(projects.map((p) => p.org))].sort();
 
   const active = projects.filter((p) => !p.archived);
@@ -156,7 +165,7 @@ export default async function Exec() {
       <h2 className="text-[15px] font-semibold">People</h2>
       <div className="card overflow-x-auto">
       <table className="whitespace-nowrap">
-        <thead><tr><th>Person</th><th>Active projects</th><th>Open</th><th>Done</th><th>Done 7d</th><th>Overdue</th><th>Role</th></tr></thead>
+        <thead><tr><th>Person</th><th>Active projects</th><th>Open</th><th>Done</th><th>Done 7d</th><th>Overdue</th>{otherSpaces.map((s) => <th key={s.id}>{s.name}</th>)}<th>Role</th></tr></thead>
         <tbody>
           {team.map((p) => (
             <tr key={p.id}>
@@ -174,6 +183,20 @@ export default async function Exec() {
               <td className="tabular-nums">{p.done}</td>
               <td className="tabular-nums">{p.done_7d}</td>
               <td className={`tabular-nums ${p.overdue ? "text-danger font-semibold" : ""}`}>{p.overdue}</td>
+              {otherSpaces.map((s) => {
+                const role = roleIn.get(`${p.id}:${s.id}`);
+                return (
+                  <td key={s.id}>
+                    {role ? (
+                      <span className="text-ink-2 capitalize">{role}</span>
+                    ) : (
+                      <form action={addToSpace.bind(null, p.id, s.id)}>
+                        <button className="btn-secondary h-8 px-3 text-[13px]" aria-label={`Add ${p.name} to ${s.name}`}>Add</button>
+                      </form>
+                    )}
+                  </td>
+                );
+              })}
               <td>
                 {p.id === user.id ? (
                   <span className="pl-2.5 text-ink-2 capitalize">{p.role}</span>
