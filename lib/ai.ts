@@ -28,7 +28,7 @@ export function listDrafts(text: string, done: boolean): Draft[] {
 
 const SPLIT = new RegExp(
   [
-    String.raw`(?<=[.!?])\s+`, // sentence ends. ponytail: "Dr. Smith" splits too
+    String.raw`(?<=[.!?])(?<!\b(?:dr|mr|mrs|ms|prof|st|vs|etc|e\.g|i\.e)\.)\s+`, // sentence ends, not "Prof. Lee"
     String.raw`\s*;\s+`,
     String.raw`,?\s+and then\s+`,
     String.raw`,?\s+and also\s+`,
@@ -92,6 +92,7 @@ const RULES = `Rules:
 - done is true when it already happened, including work done this week on something ongoing ("Worked on the landing page"). done is false when it still has to happen.
 - Done items are in the past tense ("Emailed the sponsor about prizes"). To-do items are imperative ("Book the room for the workshop").
 - Keep items short. No "I" or "we", no filler like "um" or "so yeah", no trailing period.
+- Use the writer's own words and verbs. Only change the tense, never the verb ("Call the venue" becomes "Called the venue", not "Emailed the venue").
 - Keep names, numbers, dates and times exactly as written. Never add anything that isn't there and never guess details.
 - Skip greetings, small talk and anything that isn't a task or something achieved.
 - Reply with JSON only: {"items":[{"body":"...","done":true}]}. If there is nothing to log, reply {"items":[]}.`;
@@ -99,7 +100,7 @@ const RULES = `Rules:
 const SPLIT_PROMPT = `You turn someone's notes about their week in a student club into checklist items.\n${RULES}`;
 const IMAGE_PROMPT = `You read a photo of handwritten notes, or a screenshot of notes or a to-do list, and turn them into checklist items for someone's week in a student club.
 Read only the notes. Ignore app chrome such as times, battery, buttons, menus and titles.
-Ticked, checked or crossed-out items are done. Unticked boxes are to-do. Otherwise decide from the wording.
+Ticked, checked or crossed-out items are done, written in the past tense. Unticked boxes are to-do. Otherwise decide from the wording.
 ${RULES}`;
 
 const ITEMS_SCHEMA = {
