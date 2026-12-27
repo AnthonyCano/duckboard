@@ -223,7 +223,7 @@ export default async function Week({ params }: PageProps<"/week/[[...person]]">)
     <div className={`mx-auto flex w-full flex-col gap-8 px-4 py-7 md:px-12 ${exec ? "max-w-5xl" : "max-w-3xl"}`}>
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {!mine && <Avatar person={person} size={36} />}
-        <h1 className="text-2xl leading-10 font-bold text-balance">{mine ? "Week" : `${person.name}’s week`}</h1>
+        <h1 className="text-2xl leading-10 font-bold text-balance">{mine ? "Weekly log" : `${person.name}’s weekly log`}</h1>
         <span className="text-muted">{seat && `${person.seat} · `}Week of {shortDate(week)}</span>
       </header>
 

@@ -10,7 +10,7 @@ import { NavShell } from "./nav-shell";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await getUser();
   const [onTeam, unread, boards, slots] = await Promise.all([
-    // On a live team right now, as lead or member: Team shows its record.
+    // On a live team right now, as lead or member: Team progress shows its record.
     first(
       "SELECT 1 FROM project_members m JOIN projects p ON p.id = m.project_id WHERE m.user_id = ? AND p.space_id = ? AND p.archived = 0 AND p.closed_at IS NULL AND p.published_at IS NOT NULL",
       user.id,
@@ -57,11 +57,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
         <div className="flex flex-col gap-0.5">
           <NavLink href="/" icon={<Grid />}>Boards</NavLink>
-          <NavLink href="/cards" icon={<CheckSquare />}>Cards</NavLink>
-          <NavLink href={`/people/${user.id}`} icon={<Person />}>Stats</NavLink>
-          {!!onTeam && <NavLink href="/team" icon={<Users />}>Team</NavLink>}
+          <NavLink href="/cards" icon={<CheckSquare />}>Your cards</NavLink>
+          <NavLink href={`/people/${user.id}`} icon={<Person />}>Profile</NavLink>
+          {!!onTeam && <NavLink href="/team" icon={<Users />}>Team progress</NavLink>}
           {slots.length > 0 && <NavLink href="/reviews" icon={<Star />} count={toReview}>Reviews</NavLink>}
-          <NavLink href="/week" icon={<Calendar />}>Week</NavLink>
+          <NavLink href="/week" icon={<Calendar />}>Weekly log</NavLink>
           {!!user.is_exec && <NavLink href="/exec" icon={<Chart />}>Exec overview</NavLink>}
           {!!user.is_exec && <NavLink href="/invite" icon={<PersonPlus />}>Invite people</NavLink>}
           <NavLink href="/notifications" icon={<Bell />} count={unread?.n}>Notifications</NavLink>

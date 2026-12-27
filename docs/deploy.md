@@ -32,7 +32,7 @@ Without it, the GitHub parts stay hidden and people can still paste pull request
    - Installable on any account, so members and clients can add it to their own repos
 2. In `wrangler.jsonc`, set `GITHUB_APP_SLUG` (from the app's URL) and `GITHUB_CLIENT_ID`. Generate a client secret, then run `npx wrangler secret put GITHUB_CLIENT_SECRET` and `npx wrangler secret put GITHUB_WEBHOOK_SECRET`.
 3. GitHub has to reach the webhook without signing in. In Zero Trust → Access → Applications, add a self-hosted application for the same domain with the path `api/github/webhook` and a Bypass policy. The webhook checks GitHub's signature itself.
-4. `npm run deploy`. Everyone connects their account from Stats, and leads add repos in Board settings.
+4. `npm run deploy`. Everyone connects their account from Profile, and leads add repos in Board settings.
 
 ## Notification emails (optional)
 
@@ -54,7 +54,7 @@ Email-in (optional) lets people email their week to an address such as `week@you
 2. Email → Email Routing → Enable, and accept the records it adds. If the domain already receives mail elsewhere, such as Google Workspace, this replaces its MX records, so add a subdomain instead under Email Routing → Settings → Subdomains (for example `in.your-domain.org`).
 3. Deploy once (below), so the Worker can be picked as a destination.
 4. Email Routing → Routing rules → Custom addresses: create `week`, action "Send to a Worker", destination `duckboard`. Leave the catch-all off.
-5. In `wrangler.jsonc`, set `WEEK_EMAIL` to that address, then `npm run deploy`. Week shows the address once it's set.
+5. In `wrangler.jsonc`, set `WEEK_EMAIL` to that address, then `npm run deploy`. The weekly log shows the address once it's set.
 6. Test with real mail while running `npx wrangler tail duckboard`. Only mail that passes DMARC, or DKIM for the sender's domain, and comes from the exact address of someone who has signed in and entered their name is accepted; anything else bounces with the reason. Forwarded mail and mailing lists are rejected. Putting a club's name in the subject, such as QuackHacks, files it under that club; otherwise it goes to the person's first club.
 
 ## Updating
