@@ -14,7 +14,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     first<{ n: number }>("SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL", user.id),
     all<{ id: number; name: string; color: string }>(
       `SELECT id, name, color FROM projects
-       WHERE archived = 0 AND space_id = ?3 AND (?2 OR lead_id = ?1 OR (published_at IS NOT NULL AND id IN (SELECT project_id FROM project_members WHERE user_id = ?1)))
+       WHERE archived = 0 AND space_id = ?3 AND (?2 OR lead_id = ?1 OR id IN (SELECT project_id FROM project_members WHERE user_id = ?1))
        ORDER BY name COLLATE NOCASE`,
       user.id,
       user.is_exec,
@@ -54,7 +54,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <NavLink href="/" icon={<Grid />}>Boards</NavLink>
           <NavLink href="/cards" icon={<CheckSquare />}>My cards</NavLink>
           <NavLink href={`/people/${user.id}`} icon={<Person />}>My stats</NavLink>
-          {!!leads && <NavLink href="/lead" icon={<Flag />}>Leading</NavLink>}
+          {!!leads && <NavLink href="/lead" icon={<Flag />}>My teams</NavLink>}
           {slots.length > 0 && <NavLink href="/reviews" icon={<Star />} count={toReview}>Reviews</NavLink>}
           <NavLink href="/week" icon={<Calendar />}>My week</NavLink>
           {!!user.is_exec && <NavLink href="/exec" icon={<Chart />}>Exec overview</NavLink>}

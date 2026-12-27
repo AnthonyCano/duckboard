@@ -15,7 +15,7 @@ export async function MyCards({ user, compact }: { user: User; compact?: boolean
     `SELECT t.id, t.title, t.status, t.due_at, t.project_id, p.name AS project, p.color, s.name AS sprint
      FROM tasks t JOIN projects p ON p.id = t.project_id LEFT JOIN sprints s ON s.id = t.sprint_id
      WHERE t.assignee_id = ?1 AND t.status != 'done' AND p.archived = 0 AND p.space_id = ?3
-       AND (?2 OR p.published_at IS NOT NULL OR p.lead_id = ?1)
+       AND (?2 OR p.published_at IS NOT NULL OR p.lead_id = ?1 OR p.id IN (SELECT project_id FROM project_members WHERE user_id = ?1))
      ORDER BY t.due_at IS NULL, t.due_at, t.id`,
     user.id,
     user.is_exec,

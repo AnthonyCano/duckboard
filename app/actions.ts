@@ -24,7 +24,7 @@ import { cardPulls, linkPullByUrl, weekPulls } from "@/lib/github";
 import { insertItems } from "@/lib/items";
 import { CRITERIA, REVIEW_SPACE, reviewSlots } from "@/lib/reviews";
 import { KINDS, type KpiKind, SEATS } from "@/lib/seats";
-import { nextTerm, termChoices, termOf, wallToSql, weekOf } from "./(app)/dates";
+import { termChoices, wallToSql, weekOf } from "./(app)/dates";
 
 // Every action is a public POST endpoint: each one checks permissions itself.
 
@@ -209,16 +209,18 @@ export async function createProject(form: FormData) {
   const me = await requireExec();
   const name = text(form, "name");
   const org = text(form, "org");
-  const leadId = Number(form.get("lead"));
+  const draft = text(form, "status") === "draft";
+  const leadId = Number(form.get("lead")) || null;
   const term = Number(form.get("term"));
   if (!name) throw new Error("Project name is required");
   if (!termChoices().includes(term)) throw new Error("Pick a term");
-  if (!(await inSpace(leadId, me.space))) throw new Error("Pick a project lead");
+  // A draft can wait for its lead; a published project goes to one now.
+  if (leadId ? !(await inSpace(leadId, me.space)) : !draft) throw new Error("Pick a project lead");
   const color = COLORS.includes(text(form, "color")) ? text(form, "color") : COLORS[0];
   const deliverables = form.getAll("deliverable").map((d) => String(d).trim()).filter(Boolean).slice(0, 50);
   const project = (await first<{ id: number }>(
-    `INSERT INTO projects (space_id, term, name, org, lead_id, color, scope, deliverables)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+    `INSERT INTO projects (space_id, term, name, org, lead_id, color, scope, deliverables, published_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? THEN NULL ELSE datetime('now') END) RETURNING id`,
     me.space,
     term,
     name.slice(0, 200),
@@ -227,16 +229,21 @@ export async function createProject(form: FormData) {
     color,
     text(form, "scope").slice(0, 10_000) || null,
     deliverables.join("\n") || null,
+    draft ? 1 : 0,
   ))!;
-  await setProjectRole(project.id, leadId, "lead");
+  if (leadId) await setProjectRole(project.id, leadId, "lead");
+  // People invited to a draft (say, after signing an NDA) see it; execs always do.
+  const viewers = draft ? [...new Set(form.getAll("viewer").map(Number))].filter((id) => id && id !== leadId) : [];
+  for (const id of viewers) if (await inSpace(id, me.space)) await setProjectRole(project.id, id, "member");
   await saveSow(project.id, form.get("sow"));
   // Each deliverable starts as a card in To do for the lead to break down and assign.
   for (const [i, title] of deliverables.entries()) {
     await run("INSERT INTO tasks (project_id, title, position) VALUES (?, ?, ?)", project.id, title.slice(0, 500), i + 1);
   }
-  if (leadId !== me.id) {
-    await notify([leadId], project.id, `You’ve been assigned to lead “${name}”. Set up sprints and cards, then publish.`);
+  if (leadId && leadId !== me.id) {
+    await notify([leadId], project.id, draft ? `You’ve been made lead of the draft “${name}”.` : `You’ve been assigned to lead “${name}”. Set up sprints and cards.`);
   }
+  if (viewers.length) await notify(viewers, project.id, `You’ve been invited to the draft “${name}”.`);
   revalidatePath("/", "layout"); // sidebar board list
   redirect(`/projects/${project.id}`);
 }
@@ -287,6 +294,7 @@ export async function setTeam(projectId: number, form: FormData) {
 export async function publishProject(projectId: number) {
   const { project, user } = await requireProject(projectId, true);
   if (project.published_at) return;
+  if (!project.lead_id) throw new Error("Pick a project lead first");
   await run("UPDATE projects SET published_at = datetime('now') WHERE id = ?", projectId);
   const team = await all<{ user_id: number }>(
     "SELECT user_id FROM project_members WHERE project_id = ? AND user_id != ?",
@@ -330,35 +338,6 @@ export async function setClosed(projectId: number, closed: boolean) {
     );
   }
   revalidatePath("/", "layout");
-}
-
-// The same project for the next term: a new draft with the same lead and deliverables,
-// linked to this one. The exec picks the team again.
-export async function startNextTerm(projectId: number) {
-  const { project, isExec } = await requireProject(projectId);
-  if (!isExec) throw new Error("Forbidden");
-  const term = nextTerm(project.term ?? termOf());
-  const next = (await first<{ id: number }>(
-    `INSERT INTO projects (space_id, term, name, org, lead_id, color, scope, deliverables, previous_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
-    project.space_id,
-    term,
-    project.name,
-    project.org,
-    project.lead_id,
-    project.color,
-    project.scope,
-    project.deliverables,
-    projectId,
-  ))!;
-  if (project.lead_id) await setProjectRole(next.id, project.lead_id, "lead");
-  const deliverables = project.deliverables?.split("\n").map((d) => d.trim()).filter(Boolean) ?? [];
-  for (const [i, title] of deliverables.entries()) {
-    await run("INSERT INTO tasks (project_id, title, position) VALUES (?, ?, ?)", next.id, title, i + 1);
-  }
-  if (project.lead_id) await notify([project.lead_id], next.id, `You’re leading “${project.name}” again next term. Set up sprints and cards, then publish.`);
-  revalidatePath("/", "layout");
-  redirect(`/projects/${next.id}`);
 }
 
 // --- Sprints ---
@@ -733,24 +712,30 @@ export async function saveKpi(kpiId: number | null, form: FormData) {
   refreshWeek();
 }
 
-// Adds the seat's starter KPIs the exec doesn't have yet (matched by name).
+// Adds a seat's starter KPIs the exec doesn't have yet (matched by name).
+async function fillSeatKpis(spaceId: number, userId: number, seatName: string) {
+  const seat = SEATS[seatName];
+  if (!seat) return;
+  const have = new Set((await all<{ name: string }>("SELECT name FROM exec_kpis WHERE space_id = ? AND user_id = ?", spaceId, userId)).map((k) => k.name));
+  for (const [name, target, kind] of seat.kpis) {
+    if (!have.has(name)) await run("INSERT INTO exec_kpis (space_id, user_id, name, target, kind) VALUES (?, ?, ?, ?, ?)", spaceId, userId, name, target, kind);
+  }
+}
+
 export async function addSeatKpis() {
   const user = await requireExec();
   const row = await first<{ seat: string | null }>("SELECT seat FROM space_members WHERE space_id = ? AND user_id = ?", user.space, user.id);
-  const seat = row?.seat ? SEATS[row.seat] : undefined;
-  if (!seat) return;
-  const have = new Set((await all<{ name: string }>("SELECT name FROM exec_kpis WHERE space_id = ? AND user_id = ?", user.space, user.id)).map((k) => k.name));
-  for (const [name, target, kind] of seat.kpis) {
-    if (!have.has(name)) await run("INSERT INTO exec_kpis (space_id, user_id, name, target, kind) VALUES (?, ?, ?, ?, ?)", user.space, user.id, name, target, kind);
-  }
+  if (row?.seat) await fillSeatKpis(user.space, user.id, row.seat);
   refreshWeek();
 }
 
-// Any exec can set any exec's seat in this space; "" clears it.
+// Any exec can set any exec's seat in this space; "" clears it. Picking a seat fills in its KPIs.
+// Execs in roles that aren't seats stay without one and keep their own KPIs.
 export async function setSeat(userId: number, seat: string) {
   const me = await requireExec();
   if (seat && !(seat in SEATS)) throw new Error("Bad seat");
-  await run("UPDATE space_members SET seat = ? WHERE space_id = ? AND user_id = ? AND role = 'exec'", seat || null, me.space, userId);
+  const { meta } = await run("UPDATE space_members SET seat = ? WHERE space_id = ? AND user_id = ? AND role = 'exec'", seat || null, me.space, userId);
+  if (seat && meta.changes) await fillSeatKpis(me.space, userId, seat);
   refreshWeek();
 }
 

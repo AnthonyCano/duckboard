@@ -10,7 +10,7 @@ export type Role = "member" | "exec";
 export type Space = { id: number; name: string };
 // is_exec is for the current space; roles holds every space the user is in.
 export type User = { id: number; email: string; name: string; space: number; is_exec: number; roles: Record<number, Role> };
-export type Person = { id: number; email: string; name: string | null };
+export type Person = { id: number; email: string; name: string | null; role?: Role };
 export type Project = {
   id: number;
   name: string;
@@ -62,7 +62,7 @@ export const spaceName = (id: number) => SPACES.find((s) => s.id === id)?.name ?
 // Everyone onboarded in a space: the directory pickers choose from.
 export const people = (spaceId: number) =>
   all<Person>(
-    `SELECT u.id, u.email, u.name FROM users u JOIN space_members s ON s.user_id = u.id
+    `SELECT u.id, u.email, u.name, s.role FROM users u JOIN space_members s ON s.user_id = u.id
      WHERE s.space_id = ? AND u.name IS NOT NULL ORDER BY u.name COLLATE NOCASE`,
     spaceId,
   );
@@ -143,7 +143,7 @@ export const getUser = cache(async (): Promise<User> => {
 });
 
 // Exec of the board's space: everything there. Lead: their projects, drafts and archived included.
-// Member: only published, active projects they're on.
+// Member: active projects they're on, drafts they were invited to included.
 export async function projectAccess(user: User, projectId: number) {
   const project = await first<Project>("SELECT * FROM projects WHERE id = ?", projectId);
   if (!project) return null;
@@ -155,7 +155,7 @@ export async function projectAccess(user: User, projectId: number) {
   ));
   const isExec = user.roles[project.space_id] === "exec";
   // Closed boards stay readable for their team: that's their history.
-  if (!(isExec || isLead || (isMember && project.published_at && (!project.archived || project.closed_at)))) return null;
+  if (!(isExec || isLead || (isMember && (!project.archived || project.closed_at)))) return null;
   return { project, isExec, canManage: isExec || isLead };
 }
 

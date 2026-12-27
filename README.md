@@ -6,10 +6,10 @@ Task boards for the AI Tech Team and QuackHacks.
 
 1. One login covers both clubs. Each person is a member or an exec in one club or both, and the switcher at the top of the sidebar picks which one you're looking at.
 2. Execs invite people with a link that already has the club and role set. New people sign in and enter their name.
-3. An exec gives a project to a lead for a term (Fall, Winter or Spring), with a scope of work and first deliverables. Each deliverable becomes a card. The exec picks the team.
-4. The lead sets up sprints, cards and due dates as a draft, then publishes the board to the team.
+3. An exec starts a project for a term (Fall, Winter or Spring), with a scope of work and first deliverables. Each deliverable becomes a card. A published project goes to a lead right away, and the exec picks the team.
+4. A project can start as a draft instead, for scoping before a client signs or for a later term. A draft needs no lead, and only execs and the people invited to it can see it. Once it has a lead, it's published to the team.
 5. Once a board is published, moving a due date needs a written reason. Cards count as on time against their first due date. Every card keeps its comments and a history of changes. Assignments, comments and new boards notify the people involved in the app and by email, and anyone can turn the emails off.
-6. At the end of the term an exec closes the project, which makes the board read-only. Start next term copies it into a new project linked to the old one.
+6. At the end of the term an exec closes the project, which makes the board read-only.
 7. On the Tech Team, closing a project opens reviews: each member rates their teammates and their lead.
 8. Everyone keeps a weekly log on My week, as done or to-do. Type a list, or type, dictate, record or photograph your notes and the app splits them into items to check before they're added. Pull requests you merged that week are suggested as done items, and you can also email your week in from your duckboard address. Execs can read anyone's week. Each exec holds a seat (President, Vice President, or Director of Projects, Education or Media) that comes with starter KPIs. A KPI has a target for the term and is either a count or dollars that add up week by week, so a light week can be made up later, or a number or percent that's updated when it changes. The exec overview shows everyone's week and seat side by side.
 9. Leads link the project's GitHub repos. A pull request that names a card in its title or branch, like `DB-12`, shows up on that card. For repos the app can't see, paste the pull request link on the card.

@@ -13,7 +13,7 @@ export default async function Boards() {
      FROM projects p LEFT JOIN tasks t ON t.project_id = p.id
      WHERE p.archived = 0 AND p.space_id = ?3 AND (
        ?2 OR p.lead_id = ?1
-       OR (p.published_at IS NOT NULL AND p.id IN (SELECT project_id FROM project_members WHERE user_id = ?1))
+       OR p.id IN (SELECT project_id FROM project_members WHERE user_id = ?1)
      )
      GROUP BY p.id ORDER BY p.published_at IS NOT NULL, p.term DESC, p.name COLLATE NOCASE`,
     user.id,

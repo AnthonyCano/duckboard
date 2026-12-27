@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { createProject } from "@/app/actions";
 import type { Person } from "@/lib/db";
 import { Plus, Upload, X } from "../icons";
+import { Avatar } from "./avatar";
 import { termChoices, termLabel, termOf } from "./dates";
 import { PersonPicker } from "./person-picker";
 import { SowFile, SOW_ACCEPT, sowProblem } from "./sow-file";
@@ -12,9 +13,11 @@ const TEMPLATES = ["Kickoff meeting with team", "Confirm scope with client", "Se
 
 type Row = { id: number; text: string; template?: string };
 
-// Exec-only: hand a project to a lead. The popover is the modal; no JS needed to open it.
+// Exec-only: start a project. Published goes to a lead now; a draft (scoping, a later term) needs no
+// lead and is seen only by execs and the people invited to it. The popover is the modal.
 export function NewProject({ people, orgs, colors }: { people: Person[]; orgs: string[]; colors: string[] }) {
   const [lead, setLead] = useState<Person | undefined>();
+  const [draft, setDraft] = useState(false);
   const [rows, setRows] = useState<Row[]>([{ id: 0, text: "" }]);
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -45,16 +48,25 @@ export function NewProject({ people, orgs, colors }: { people: Person[]; orgs: s
   return (
     <>
       <button type="button" popoverTarget="assign-project" className="btn-primary">
-        <Plus />Assign project
+        <Plus />New project
       </button>
       <div id="assign-project" popover="auto" className="modal">
         <form action={createProject}>
           <div className="modal-head">
-            <h2 className="text-lg font-bold">Assign project</h2>
+            <h2 className="text-lg font-bold">New project</h2>
             <button type="button" popoverTarget="assign-project" popoverTargetAction="hide" aria-label="Close" className="btn-icon"><X size={18} /></button>
           </div>
 
           <div className="modal-body max-h-[70vh] overflow-y-auto">
+            <div role="radiogroup" aria-label="Status" className="grid grid-cols-2 gap-1 rounded-lg bg-list p-1">
+              {[["published", "Published"], ["draft", "Draft"]].map(([value, label]) => (
+                <label key={value} className="contents">
+                  <input type="radio" name="status" value={value} checked={draft === (value === "draft")} onChange={() => setDraft(value === "draft")} className="peer sr-only" />
+                  <span className="grid h-9 cursor-pointer place-items-center rounded-md text-[13px] text-ink-2 transition-[background-color,color,box-shadow] duration-150 hover:text-ink peer-checked:bg-surface peer-checked:font-semibold peer-checked:text-ink peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-accent">{label}</span>
+                </label>
+              ))}
+            </div>
+
             <div className="grid gap-3.5 sm:grid-cols-2">
               <label className="field">Project name<input name="name" required maxLength={200} /></label>
               <label className="field">Client
@@ -74,6 +86,23 @@ export function NewProject({ people, orgs, colors }: { people: Person[]; orgs: s
                 </select>
               </label>
             </div>
+
+            {draft && people.some((p) => p.role !== "exec") && (
+              <fieldset className="field">
+                <legend className="mb-2">Who can see it</legend>
+                <ul className="max-h-56 overflow-y-auto rounded-lg border border-line p-1">
+                  {people.filter((p) => p.role !== "exec" && p.id !== lead?.id).map((p) => (
+                    <li key={p.id}>
+                      <label className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 font-normal hover:bg-bg">
+                        <input type="checkbox" name="viewer" value={p.id} className="h-4 w-4 accent-accent" />
+                        <Avatar person={p} size={26} />
+                        <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              </fieldset>
+            )}
 
             <div className="field">
               <span>Scope of work</span>
@@ -138,7 +167,11 @@ export function NewProject({ people, orgs, colors }: { people: Person[]; orgs: s
 
           <div className="modal-foot">
             <button type="button" popoverTarget="assign-project" popoverTargetAction="hide" className="btn-secondary">Cancel</button>
-            <button className="btn-primary" disabled={!lead}>{lead ? `Assign to ${lead.name?.split(" ")[0]}` : "Assign"}</button>
+            {draft ? (
+              <button className="btn-primary">Save draft</button>
+            ) : (
+              <button className="btn-primary" disabled={!lead}>{lead ? `Assign to ${lead.name?.split(" ")[0]}` : "Assign"}</button>
+            )}
           </div>
         </form>
       </div>

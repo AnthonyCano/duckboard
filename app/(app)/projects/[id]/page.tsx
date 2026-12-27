@@ -1,9 +1,9 @@
 import { notFound } from "next/navigation";
-import { addRepo, createSprint, deleteSprint, publishProject, removeRepo, setClosed, setLead, setTeam, startNextTerm } from "@/app/actions";
+import { addRepo, createSprint, deleteSprint, publishProject, removeRepo, setClosed, setLead, setTeam } from "@/app/actions";
 import Link from "next/link";
 import { all, displayName, first, getUser, people, projectAccess, type Person, type Sprint } from "@/lib/db";
 import { githubEnv } from "@/lib/github";
-import { File, Lock, More, Repeat, Users, Calendar, X } from "../../../icons";
+import { File, Lock, More, Users, Calendar, X } from "../../../icons";
 import { Avatar } from "../../avatar";
 import { prevTerm, sprintLabel, termLabel } from "../../dates";
 import { Breakdown } from "../../progress";
@@ -75,11 +75,13 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
           {isExec && !locked && <button type="button" popoverTarget="team" className={headerBtn}><Users />Team</button>}
           {canManage && !locked && <button type="button" popoverTarget="sprints" className={headerBtn}><Calendar />Sprints</button>}
           <button type="button" popoverTarget="menu" className={`${headerBtn} w-[34px] justify-center px-0`} aria-label={canManage ? "Board settings" : "Workload"}><More size={18} /></button>
-          {draft && canManage && !locked && (
+          {draft && canManage && !locked && (project.lead_id ? (
             <form action={publishProject.bind(null, id)}>
               <button className="h-[34px] rounded-lg bg-white px-3.5 font-bold text-accent hover:bg-accent-soft">Publish to team</button>
             </form>
-          )}
+          ) : isExec && (
+            <button type="button" popoverTarget="menu" className="h-[34px] rounded-lg bg-white px-3.5 font-bold text-accent hover:bg-accent-soft">Choose a lead</button>
+          ))}
         </div>
       </header>
 
@@ -229,21 +231,18 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
               </form>
             </section>
           )}
-          {isExec && !locked && directory.length > 1 && (
+          {isExec && !locked && (directory.length > 1 || !project.lead_id) && (
             <section className="flex flex-col gap-2">
               <h3 className="font-semibold">Project lead</h3>
               <form action={setLead.bind(null, id)} className="flex flex-wrap items-center gap-2">
-                <div className="w-64"><PersonPicker name="lead" people={directory.filter((p) => p.id !== project.lead_id)} label="Choose a new lead" /></div>
-                <button className="btn-secondary">Change lead</button>
+                <div className="w-64"><PersonPicker name="lead" people={directory.filter((p) => p.id !== project.lead_id)} label={project.lead_id ? "Choose a new lead" : "Choose a lead"} /></div>
+                <button className="btn-secondary">{project.lead_id ? "Change lead" : "Set lead"}</button>
               </form>
             </section>
           )}
         </div>
         {isExec && (
           <div className="modal-foot">
-            <form action={startNextTerm.bind(null, id)} className="mr-auto">
-              <button className="btn-secondary"><Repeat />Start next term</button>
-            </form>
             {locked ? (
               <form action={setClosed.bind(null, id, false)}><button className="btn-secondary">Reopen project</button></form>
             ) : (
