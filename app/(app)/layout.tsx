@@ -1,7 +1,7 @@
 import { setSpace } from "@/app/actions";
 import { all, first, getUser, SPACES } from "@/lib/db";
 import { REVIEW_SPACE, reviewSlots } from "@/lib/reviews";
-import { Bell, Calendar, Chart, CheckSquare, Flag, Grid, Logo, Person, PersonPlus, Star } from "../icons";
+import { Bell, Calendar, Chart, CheckSquare, Grid, Logo, Person, PersonPlus, Star, Users } from "../icons";
 import { Avatar } from "./avatar";
 import { NavLink } from "./nav-link";
 import { NavShell } from "./nav-shell";
@@ -9,8 +9,13 @@ import { NavShell } from "./nav-shell";
 // Everything in (app) requires an onboarded user; getUser() sends everyone else to /join.
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await getUser();
-  const [leads, unread, boards, slots] = await Promise.all([
-    first("SELECT 1 FROM project_roles r JOIN projects p ON p.id = r.project_id WHERE r.user_id = ? AND r.role = 'lead' AND p.space_id = ?", user.id, user.space),
+  const [onTeam, unread, boards, slots] = await Promise.all([
+    // On a live team right now, as lead or member: My team shows its record.
+    first(
+      "SELECT 1 FROM project_members m JOIN projects p ON p.id = m.project_id WHERE m.user_id = ? AND p.space_id = ? AND p.archived = 0 AND p.closed_at IS NULL AND p.published_at IS NOT NULL",
+      user.id,
+      user.space,
+    ),
     first<{ n: number }>("SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL", user.id),
     all<{ id: number; name: string; color: string }>(
       `SELECT id, name, color FROM projects
@@ -54,7 +59,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <NavLink href="/" icon={<Grid />}>Boards</NavLink>
           <NavLink href="/cards" icon={<CheckSquare />}>My cards</NavLink>
           <NavLink href={`/people/${user.id}`} icon={<Person />}>My stats</NavLink>
-          {!!leads && <NavLink href="/lead" icon={<Flag />}>My teams</NavLink>}
+          {!!onTeam && <NavLink href="/team" icon={<Users />}>My team</NavLink>}
           {slots.length > 0 && <NavLink href="/reviews" icon={<Star />} count={toReview}>Reviews</NavLink>}
           <NavLink href="/week" icon={<Calendar />}>My week</NavLink>
           {!!user.is_exec && <NavLink href="/exec" icon={<Chart />}>Exec overview</NavLink>}

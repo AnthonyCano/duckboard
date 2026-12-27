@@ -528,9 +528,9 @@ export async function addComment(taskId: number, body: string) {
   writable(project);
   const text = body.trim().slice(0, 5000);
   if (!text) throw new Error("Write a comment");
-  await run("INSERT INTO task_comments (task_id, user_id, body) VALUES (?, ?, ?)", taskId, user.id, text);
+  const comment = (await first<{ id: number }>("INSERT INTO task_comments (task_id, user_id, body) VALUES (?, ?, ?) RETURNING id", taskId, user.id, text))!;
   const to = [...new Set([task.assignee_id, project.lead_id])].filter((id): id is number => !!id && id !== user.id);
-  await notify(to, task.project_id, `${user.name} commented on “${task.title}”.`, `/projects/${task.project_id}?card=${taskId}`);
+  await notify(to, task.project_id, `${user.name} commented on “${task.title}”.`, `/projects/${task.project_id}?card=${taskId}&comment=${comment.id}`);
   revalidatePath(`/projects/${task.project_id}`);
 }
 

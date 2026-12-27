@@ -35,7 +35,7 @@ export default async function Notifications() {
           {items.map((n) => (
             <li key={n.id} className="border-b border-line last:border-0">
               <Link
-                href={n.href ?? (n.project_id ? `/projects/${n.project_id}` : "/notifications")}
+                href={`/notifications/${n.id}`}
                 className={`flex items-start gap-3 px-4 py-3.5 hover:bg-bg ${n.read_at ? "text-muted" : "font-medium"}`}
               >
                 <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${n.read_at ? "" : "bg-accent"}`} aria-label={n.read_at ? undefined : "Unread"} />

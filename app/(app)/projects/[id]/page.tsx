@@ -26,7 +26,9 @@ function ModalHead({ id, title }: { id: string; title: string }) {
 
 export default async function ProjectPage({ params, searchParams }: PageProps<"/projects/[id]">) {
   const id = Number((await params).id);
-  const card = Number((await searchParams).card) || null;
+  const query = await searchParams;
+  const card = Number(query.card) || null;
+  const comment = Number(query.comment) || null;
   const user = await getUser();
   const access = await projectAccess(user, id);
   if (!access) notFound();
@@ -97,6 +99,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
         locked={locked}
         me={user.id}
         initialCard={tasks.some((t) => t.id === card) ? card : null}
+        initialComment={comment}
       />
 
       <div id="brief" popover="auto" className="modal">

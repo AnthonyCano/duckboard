@@ -78,7 +78,7 @@ function WhoFilter({ who, setWho, members, me }: { who: Who; setWho: (w: Who) =>
   );
 }
 
-export function Board({ projectId, projectName, tasks, members, sprints, canManage, isExec, published, locked, me, initialCard }: {
+export function Board({ projectId, projectName, tasks, members, sprints, canManage, isExec, published, locked, me, initialCard, initialComment }: {
   projectId: number;
   projectName: string;
   tasks: Task[];
@@ -90,6 +90,7 @@ export function Board({ projectId, projectName, tasks, members, sprints, canMana
   locked: boolean;
   me: number;
   initialCard: number | null;
+  initialComment?: number | null;
 }) {
   const [, start] = useTransition();
   // Moves show instantly; the server render replaces this once the action finishes.
@@ -246,6 +247,7 @@ export function Board({ projectId, projectName, tasks, members, sprints, canMana
           published={published}
           locked={locked}
           me={me}
+          focusComment={openTask.id === initialCard ? initialComment ?? null : null}
           onClose={() => setOpenId(null)}
         />
       )}
@@ -292,7 +294,7 @@ function Composer({ projectId, status, sprintId }: { projectId: number; status: 
 
 const fieldLabel = "flex flex-col gap-1.5 text-xs font-semibold text-muted";
 
-function CardDialog({ task, projectName, members, sprints, canManage, isExec, published, locked, me, onClose }: {
+function CardDialog({ task, projectName, members, sprints, canManage, isExec, published, locked, me, focusComment, onClose }: {
   task: Task;
   projectName: string;
   members: Person[];
@@ -302,6 +304,7 @@ function CardDialog({ task, projectName, members, sprints, canManage, isExec, pu
   published: boolean;
   locked: boolean;
   me: number;
+  focusComment: number | null;
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -426,7 +429,7 @@ function CardDialog({ task, projectName, members, sprints, canManage, isExec, pu
         )}
       </form>
       <CardPulls taskId={task.id} canUnlink={!locked && (canManage || task.assignee_id === me)} locked={locked} />
-      <CardActivity taskId={task.id} members={members} sprints={sprints} me={me} isExec={isExec} locked={locked} />
+      <CardActivity taskId={task.id} members={members} sprints={sprints} me={me} isExec={isExec} locked={locked} focus={focusComment} />
     </dialog>
   );
 }
@@ -513,8 +516,8 @@ function describe(a: Extract<Activity, { type: "event" }>, members: Map<number, 
   }
 }
 
-function CardActivity({ taskId, members, sprints, me, isExec, locked }: {
-  taskId: number; members: Person[]; sprints: Sprint[]; me: number; isExec: boolean; locked: boolean;
+function CardActivity({ taskId, members, sprints, me, isExec, locked, focus }: {
+  taskId: number; members: Person[]; sprints: Sprint[]; me: number; isExec: boolean; locked: boolean; focus: number | null;
 }) {
   const [items, setItems] = useState<Activity[] | null>(null);
   const [draft, setDraft] = useState("");
@@ -526,6 +529,13 @@ function CardActivity({ taskId, members, sprints, me, isExec, locked }: {
   useEffect(() => {
     cardActivity(taskId).then(setItems);
   }, [taskId]);
+  // Opened from a comment notification: bring that comment into view once the list loads.
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!items || !focus || focused.current) return;
+    focused.current = true;
+    document.getElementById(`comment-${focus}`)?.scrollIntoView({ block: "center" });
+  }, [items, focus]);
 
   const run = (fn: () => Promise<void>) => start(async () => {
     await fn();
@@ -567,7 +577,7 @@ function CardActivity({ taskId, members, sprints, me, isExec, locked }: {
             }
             const mine = a.user_id === me;
             return (
-              <li key={`c${a.id}`} className="flex gap-2.5">
+              <li key={`c${a.id}`} id={`comment-${a.id}`} className={`flex gap-2.5 ${a.id === focus ? "-mx-2 rounded-lg bg-accent-soft p-2" : ""}`}>
                 {who && "id" in who ? <Avatar person={who} size={28} /> : <span className="h-7 w-7 shrink-0 rounded-full bg-list" aria-hidden />}
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
                   <p className="text-[13px]"><span className="font-semibold">{name}</span> <span className="text-muted">· {whenLabel(a.at)}{a.edited && " · edited"}</span></p>
