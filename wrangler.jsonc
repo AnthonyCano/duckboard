@@ -2,8 +2,9 @@
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"main": "worker.ts",
 	"name": "duckboard",
-	// Only the Access-protected workers.dev URL serves the app; no unprotected per-version preview URLs.
-	"workers_dev": true,
+	// Served only at the Access-protected custom domain; no workers.dev or per-version preview URLs.
+	"routes": [{ "pattern": "hacktownuo.com", "custom_domain": true }],
+	"workers_dev": false,
 	"preview_urls": false,
 	"compatibility_date": "2026-12-10",
 	"compatibility_flags": [

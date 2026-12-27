@@ -11,6 +11,7 @@
 5. In the Cloudflare dashboard, open Workers & Pages → duckboard → Security → Enable access. Pick All traffic, and add an Email domain policy for your school's domain (such as `uoregon.edu`), so only people with that address can sign in. Sign-in emails a one-time code. Zero Trust's Free plan covers up to 50 users.
 6. Open the app's address. The sign-in page is at `<team>.cloudflareaccess.com`, and the `kid=` value in its address is the app's AUD tag (also under Zero Trust → Access controls → Applications).
 7. In `wrangler.jsonc`, set `ACCESS_TEAM` (the `<team>`) and `ACCESS_AUD`, then run `npm run deploy` again.
+   To use your own domain instead of `workers.dev`, put the domain on Cloudflare, add it under `routes` in `wrangler.jsonc` with `"custom_domain": true`, add it as a destination of the duckboard app in Zero Trust → Access controls → Applications, then set `"workers_dev": false` and deploy.
 8. Make yourself the first exec, then open the app and enter your name:
 
    ```sh
