@@ -20,6 +20,7 @@ import {
   STATUSES,
   type Status,
 } from "@/lib/db";
+import { approverIds, canOpenSow, sowApprovers } from "@/lib/sow";
 import { cardPulls, linkPullByUrl, weekPulls } from "@/lib/github";
 import { insertItems } from "@/lib/items";
 import { CRITERIA, REVIEW_SPACE, reviewSlots } from "@/lib/reviews";
@@ -86,17 +87,19 @@ const SOW_TYPES: Record<string, string> = {
   md: "text/markdown; charset=utf-8",
 };
 
-async function saveSow(projectId: number, file: FormDataEntryValue | null) {
+// The first uploader owns the SOW: with the lead, the only people who open it without approval.
+async function saveSow(projectId: number, file: FormDataEntryValue | null, uploaderId: number) {
   if (!(file instanceof File) || !file.size) return;
   const type = SOW_TYPES[file.name.split(".").pop()?.toLowerCase() ?? ""];
   if (!type) throw new Error("The SOW must be a PDF, Word or Markdown file");
   if (file.size > 10 * 1024 * 1024) throw new Error("The SOW must be 10 MB or smaller");
   await files().put(`sow/${projectId}`, await file.arrayBuffer());
   await run(
-    "UPDATE projects SET sow_name = ?, sow_size = ?, sow_type = ? WHERE id = ?",
+    "UPDATE projects SET sow_name = ?, sow_size = ?, sow_type = ?, sow_owner = COALESCE(sow_owner, ?) WHERE id = ?",
     file.name.slice(0, 200),
     file.size,
     type,
+    uploaderId,
     projectId,
   );
 }
@@ -235,7 +238,7 @@ export async function createProject(form: FormData) {
   // People invited to a draft (say, after signing an NDA) see it; execs always do.
   const viewers = draft ? [...new Set(form.getAll("viewer").map(Number))].filter((id) => id && id !== leadId) : [];
   for (const id of viewers) if (await inSpace(id, me.space)) await setProjectRole(project.id, id, "member");
-  await saveSow(project.id, form.get("sow"));
+  await saveSow(project.id, form.get("sow"), me.id);
   // Each deliverable starts as a card in To do for the lead to break down and assign.
   for (const [i, title] of deliverables.entries()) {
     await run("INSERT INTO tasks (project_id, title, position) VALUES (?, ?, ?)", project.id, title.slice(0, 500), i + 1);
@@ -305,16 +308,66 @@ export async function publishProject(projectId: number) {
   revalidatePath("/", "layout");
 }
 
+// An existing SOW is replaced or removed only by its uploader or the lead, who can already open it.
+async function requireSowKeeper(projectId: number) {
+  const access = await requireProject(projectId, true);
+  const { project, user } = access;
+  if (project.sow_name && user.id !== project.sow_owner && user.id !== project.lead_id) throw new Error("Only the uploader or the lead can change the SOW");
+  return access;
+}
+
 export async function uploadSow(projectId: number, form: FormData) {
-  await requireProject(projectId, true);
-  await saveSow(projectId, form.get("sow"));
+  const { user } = await requireSowKeeper(projectId);
+  await saveSow(projectId, form.get("sow"), user.id);
   revalidatePath(`/projects/${projectId}`);
 }
 
+// Removing the file ends every grant and open request; the open log stays.
 export async function removeSow(projectId: number) {
-  await requireProject(projectId, true);
+  await requireSowKeeper(projectId);
   await files().delete(`sow/${projectId}`);
-  await run("UPDATE projects SET sow_name = NULL, sow_size = NULL, sow_type = NULL WHERE id = ?", projectId);
+  await run("UPDATE projects SET sow_name = NULL, sow_size = NULL, sow_type = NULL, sow_owner = NULL WHERE id = ?", projectId);
+  await run("DELETE FROM sow_grants WHERE project_id = ?", projectId);
+  await run("UPDATE sow_requests SET closed_at = datetime('now'), outcome = 'denied' WHERE project_id = ? AND closed_at IS NULL", projectId);
+  revalidatePath(`/projects/${projectId}`);
+}
+
+export async function requestSowAccess(projectId: number) {
+  const { project, user } = await requireProject(projectId);
+  if (!project.sow_name || (await canOpenSow(user.id, project))) return;
+  const made = await run("INSERT OR IGNORE INTO sow_requests (project_id, user_id) VALUES (?, ?)", projectId, user.id);
+  if (made.meta.changes) {
+    const to = approverIds(await sowApprovers(project)).filter((id) => id !== user.id);
+    await notify(to, projectId, `${user.name} asked to open the SOW for “${project.name}”.`, `/projects/${projectId}?brief=1`);
+  }
+  revalidatePath(`/projects/${projectId}`);
+}
+
+// Every approver role must say yes; any one no closes the request.
+export async function decideSowRequest(requestId: number, approve: boolean) {
+  const req = await first<{ project_id: number; user_id: number }>("SELECT project_id, user_id FROM sow_requests WHERE id = ? AND closed_at IS NULL", requestId);
+  if (!req) return;
+  const { project, user } = await requireProject(req.project_id);
+  const approvers = await sowApprovers(project);
+  if (!approverIds(approvers).includes(user.id)) throw new Error("Forbidden");
+  await run("INSERT OR REPLACE INTO sow_approvals (request_id, approver_id, approved) VALUES (?, ?, ?)", requestId, user.id, approve ? 1 : 0);
+  if (!approve) {
+    await run("UPDATE sow_requests SET closed_at = datetime('now'), outcome = 'denied' WHERE id = ?", requestId);
+    await notify([req.user_id], project.id, `Your request to open the SOW for “${project.name}” was declined.`);
+  } else {
+    const yes = new Set((await all<{ approver_id: number }>("SELECT approver_id FROM sow_approvals WHERE request_id = ? AND approved = 1", requestId)).map((a) => a.approver_id));
+    if (approvers.every((a) => a.id !== null && yes.has(a.id))) {
+      await run("INSERT OR IGNORE INTO sow_grants (project_id, user_id) VALUES (?, ?)", project.id, req.user_id);
+      await run("UPDATE sow_requests SET closed_at = datetime('now'), outcome = 'granted' WHERE id = ?", requestId);
+      await notify([req.user_id], project.id, `You can now open the SOW for “${project.name}”.`, `/projects/${project.id}?brief=1`);
+    }
+  }
+  revalidatePath(`/projects/${project.id}`);
+}
+
+export async function revokeSowAccess(projectId: number, userId: number) {
+  await requireSowKeeper(projectId);
+  await run("DELETE FROM sow_grants WHERE project_id = ? AND user_id = ?", projectId, userId);
   revalidatePath(`/projects/${projectId}`);
 }
 

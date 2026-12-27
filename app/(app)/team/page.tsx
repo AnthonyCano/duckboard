@@ -113,10 +113,18 @@ async function Team({ project }: { project: { id: number; name: string; org: str
 
       <div className="flex flex-col gap-2.5">
         <h2 className="text-[15px] font-semibold">Done so far <span className="font-normal text-muted tabular-nums">{done.length}</span></h2>
-        {done.length === 0 ? <p className="text-muted">Nothing done yet</p> : <div className="flex flex-col gap-5">{weeks.map(([week, cards]) => (
-          <div key={week} className="flex flex-col gap-1.5">
-            <h3 className="text-[13px] text-muted">Week of {shortDate(week)} · {cards.length} done</h3>
-            <ul className="card">
+        {done.length === 0 ? <p className="text-muted">Nothing done yet</p> : <div className="flex flex-col gap-2">{weeks.map(([week, cards], i) => {
+          const late = cards.filter((t) => t.original_due_at && t.done_at > t.original_due_at).length;
+          return (
+          // Newest week open; older ones fold away so the page stays short.
+          <details key={week} open={i === 0} className="group card">
+            <summary className="flex cursor-pointer list-none items-center gap-3 rounded-[inherit] px-4 py-3 hover:bg-bg [&::-webkit-details-marker]:hidden">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="shrink-0 text-muted transition-transform duration-150 group-open:rotate-90" aria-hidden><path d="m9 6 6 6-6 6" /></svg>
+              <span className="flex-1 font-medium">Week of {shortDate(week)}</span>
+              {late > 0 && <span className="text-[13px] font-semibold text-danger tabular-nums">{late} late</span>}
+              <span className="text-[13px] text-muted tabular-nums">{cards.length} done</span>
+            </summary>
+            <ul className="border-t border-line">
               {cards.map((t) => {
                 const late = t.original_due_at && t.done_at > t.original_due_at ? daysBetween(t.original_due_at, t.done_at) : 0;
                 return (
@@ -135,8 +143,9 @@ async function Team({ project }: { project: { id: number; name: string; org: str
                 );
               })}
             </ul>
-          </div>
-        ))}</div>}
+          </details>
+          );
+        })}</div>}
       </div>
     </section>
   );

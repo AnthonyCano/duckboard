@@ -8,8 +8,8 @@ import { Avatar } from "../../avatar";
 import { prevTerm, sprintLabel, termLabel } from "../../dates";
 import { Breakdown } from "../../progress";
 import { PersonPicker } from "../../person-picker";
-import { SowFile } from "../../sow-file";
-import { SowUpload } from "../../sow-upload";
+import { OpenOnLoad } from "../../open-on-load";
+import { SowSection } from "./sow-access";
 import { FollowSpace } from "../../follow-space";
 import { Board, type Task } from "./board";
 
@@ -29,6 +29,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
   const query = await searchParams;
   const card = Number(query.card) || null;
   const comment = Number(query.comment) || null;
+  const openBrief = query.brief === "1";
   const user = await getUser();
   const access = await projectAccess(user, id);
   if (!access) notFound();
@@ -58,7 +59,6 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
   const lead = members.find((m) => m.id === project.lead_id);
   const memberIds = new Set(members.map((m) => m.id));
   const draft = !project.published_at;
-  const sow = project.sow_name ? { name: project.sow_name, size: project.sow_size ?? 0 } : null;
   const deliverables = project.deliverables?.split("\n").filter((d) => d.trim()) ?? [];
 
   // data-board: the page scrolls sideways (the layout widens to fit) so lists can scroll on their own.
@@ -102,6 +102,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
         initialComment={comment}
       />
 
+      {openBrief && <OpenOnLoad id="brief" />}
       <div id="brief" popover="auto" className="modal">
         <ModalHead id="brief" title="Project brief" />
         <div className="modal-body max-h-[70vh] overflow-y-auto">
@@ -116,13 +117,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
           <section className="field">
             <h3>Scope of work</h3>
             {project.scope && <p className="font-normal whitespace-pre-wrap">{project.scope}</p>}
-            {canManage ? (
-              <SowUpload projectId={id} file={sow} />
-            ) : sow ? (
-              <SowFile name={sow.name} size={sow.size} href={`/projects/${id}/sow`} />
-            ) : (
-              !project.scope && <p className="font-normal text-muted">No SOW uploaded</p>
-            )}
+            <SowSection project={project} me={user.id} canManage={canManage && !locked} />
           </section>
           {deliverables.length > 0 && (
             <section className="field">

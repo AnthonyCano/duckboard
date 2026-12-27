@@ -16,6 +16,7 @@ export type Project = {
   name: string;
   org: string;
   lead_id: number | null;
+  sow_owner: number | null;
   archived: number;
   color: string;
   scope: string | null;
