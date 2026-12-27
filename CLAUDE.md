@@ -7,7 +7,6 @@ On every task in this repo (building, fixing, reviewing or planning UI), load an
 - `design-taste-frontend`
 - `web-design-guidelines`
 - `unslop`
-- `image-to-code` (needs an image generation tool; if none is available, say so)
 - `playwright-cli` (screenshot and click through every screen you change)
 - `dataviz` for any chart, KPI tile or dashboard
 
