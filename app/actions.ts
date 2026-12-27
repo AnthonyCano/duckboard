@@ -112,54 +112,68 @@ async function saveSow(projectId: number, file: FormDataEntryValue | null, uploa
 
 const ROLES: Role[] = ["member", "exec"];
 
-// An invite link gives a role in each space it covers. It never takes a role away:
-// an exec who opens a member link stays exec.
+// People get in only after an exec adds their email (Invite people). Joining just sets their name.
 export async function join(form: FormData) {
   const email = await accessEmail();
   const name = text(form, "name").slice(0, 100);
-  const invite = await all<{ space_id: number; role: Role }>("SELECT space_id, role FROM invites WHERE code = ?", text(form, "code"));
-  const existing = await first<{ id: number; name: string | null }>("SELECT id, name FROM users WHERE email = ?", email);
-  // Someone an exec added by email (the first exec) can join without a link.
-  if (!invite.length && !existing) throw new Error("This invite link is no longer valid. Ask an exec for a new one.");
-  if (!name && !existing?.name) throw new Error("Enter your name");
-  const user = (await first<{ id: number }>(
-    `INSERT INTO users (email, name) VALUES (?1, ?2)
-     ON CONFLICT (email) DO UPDATE SET name = COALESCE(NULLIF(?2, ''), name) RETURNING id`,
-    email,
-    name,
-  ))!;
-  for (const { space_id, role } of invite) {
-    await run(
-      `INSERT INTO space_members (space_id, user_id, role) VALUES (?, ?, ?)
-       ON CONFLICT (space_id, user_id) DO UPDATE SET role = CASE WHEN role = 'exec' THEN 'exec' ELSE excluded.role END`,
-      space_id,
-      user.id,
-      role,
-    );
-  }
-  if (invite.length) (await cookies()).set(SPACE_COOKIE, String(invite[0].space_id));
+  const user = await first<{ id: number; name: string | null }>("SELECT id, name FROM users WHERE email = ?", email);
+  const spaces = user ? await all<{ space_id: number }>("SELECT space_id FROM space_members WHERE user_id = ? ORDER BY space_id", user.id) : [];
+  if (!user || !spaces.length) throw new Error("Ask an exec to add your email");
+  if (!name && !user.name) throw new Error("Enter your name");
+  if (name) await run("UPDATE users SET name = ? WHERE id = ?", name, user.id);
+  (await cookies()).set(SPACE_COOKIE, String(spaces[0].space_id));
   redirect("/");
 }
 
-// A link for a role in each space the exec runs. Spaces left out aren't included.
-export async function createInvite(form: FormData) {
+// Only UO addresses can sign in (the Cloudflare Access policy), so only those can be added.
+const SIGN_IN_DOMAIN = "uoregon.edu";
+export type AddResult = { added: number; already: number; skipped: string[] } | { error: string } | null;
+
+// Execs add people by email with a role in each club they run. People sign in with that email
+// and land in the right clubs. Adding never demotes an exec.
+export async function addPeople(_prev: AddResult, form: FormData): Promise<AddResult> {
   const me = await getUser();
-  const code = crypto.randomUUID();
   const roles = SPACES.map((s) => [s.id, text(form, `space-${s.id}`)] as const).filter(([, r]) => ROLES.includes(r as Role));
-  if (!roles.length) throw new Error("Pick a role in at least one space");
-  for (const [spaceId, role] of roles) {
-    if (me.roles[spaceId] !== "exec") throw new Error("Forbidden");
-    await run("INSERT INTO invites (code, space_id, role) VALUES (?, ?, ?)", code, spaceId, role);
+  if (!roles.length) return { error: "Pick a role in at least one club" };
+  if (roles.some(([spaceId]) => me.roles[spaceId] !== "exec")) return { error: "You can only add people to clubs you run" };
+  const words = [...new Set(String(form.get("emails") ?? "").toLowerCase().split(/[\s,;<>]+/).filter((w) => w.includes("@")))];
+  if (!words.length) return { error: "Paste at least one email" };
+  if (words.length > 200) return { error: "Add up to 200 people at a time" };
+  const ok = words.filter((w) => /^[^@\s]+@[^@\s]+$/.test(w) && w.endsWith(`@${SIGN_IN_DOMAIN}`));
+  const skipped = words.filter((w) => !ok.includes(w));
+  let added = 0;
+  let already = 0;
+  for (const email of ok) {
+    const user = (await first<{ id: number }>("INSERT INTO users (email) VALUES (?) ON CONFLICT (email) DO UPDATE SET email = email RETURNING id", email))!;
+    let isNew = false;
+    for (const [spaceId, role] of roles) {
+      const before = await first<{ role: Role }>("SELECT role FROM space_members WHERE space_id = ? AND user_id = ?", spaceId, user.id);
+      await run(
+        `INSERT INTO space_members (space_id, user_id, role) VALUES (?, ?, ?)
+         ON CONFLICT (space_id, user_id) DO UPDATE SET role = CASE WHEN role = 'exec' THEN 'exec' ELSE excluded.role END`,
+        spaceId,
+        user.id,
+        role,
+      );
+      if (!before) isNew = true;
+    }
+    if (isNew) added++;
+    else already++;
   }
   revalidatePath("/invite");
+  revalidatePath("/exec");
+  return { added, already, skipped };
 }
 
-// Any exec in one of the link's spaces can retire it.
-export async function deleteInvite(code: string) {
+// Take back someone who was added but hasn't signed in yet, from the clubs this exec runs.
+export async function removePending(userId: number) {
   const me = await getUser();
-  const spaces = await all<{ space_id: number }>("SELECT space_id FROM invites WHERE code = ?", code);
-  if (!spaces.some((s) => me.roles[s.space_id] === "exec")) throw new Error("Forbidden");
-  await run("DELETE FROM invites WHERE code = ?", code);
+  const user = await first<{ name: string | null }>("SELECT name FROM users WHERE id = ?", userId);
+  if (!user || user.name) throw new Error("They’ve already joined; remove them on Exec overview");
+  for (const s of SPACES) {
+    if (me.roles[s.id] === "exec") await run("DELETE FROM space_members WHERE space_id = ? AND user_id = ?", s.id, userId);
+  }
+  await run("DELETE FROM users WHERE id = ? AND name IS NULL AND NOT EXISTS (SELECT 1 FROM space_members WHERE user_id = ?)", userId, userId);
   revalidatePath("/invite");
 }
 
