@@ -57,7 +57,7 @@ Email-in (optional) lets people email their week to an address such as `week@you
 3. Deploy once (below), so the Worker can be picked as a destination.
 4. Email Routing → Routing rules → Custom addresses: create `week`, action "Send to a Worker", destination `duckboard`. Leave the catch-all off.
 5. In `wrangler.jsonc`, set `WEEK_EMAIL` to that address, then `npm run deploy`. My week shows the address once it's set.
-6. Test with real mail while running `npx wrangler tail duckboard`. Only mail that passes DMARC, or DKIM for the sender's domain, and comes from the exact address someone signs in with is accepted; anything else bounces with the reason. Forwarded mail and mailing lists are rejected. Putting a club's name in the subject, such as QuackHacks, files it under that club; otherwise it goes to the person's first club.
+6. Test with real mail while running `npx wrangler tail duckboard`. Only mail that passes DMARC, or DKIM for the sender's domain, and comes from the exact address of someone who has signed in and entered their name is accepted; anything else bounces with the reason. Forwarded mail and mailing lists are rejected. Putting a club's name in the subject, such as QuackHacks, files it under that club; otherwise it goes to the person's first club.
 
 ## Updating
 

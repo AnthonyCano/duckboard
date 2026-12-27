@@ -26,8 +26,7 @@
 		{
 			"binding": "DB",
 			"database_name": "duckboard",
-			// Replace with the id printed by `npx wrangler d1 create duckboard`
-			"database_id": "00000000-0000-0000-0000-000000000000",
+			"database_id": "79671a1f-98ae-410d-a7c1-beba6e85b7f9",
 			"migrations_dir": "migrations"
 		}
 	],
@@ -35,9 +34,9 @@
 	"ai": { "binding": "AI" },
 	"kv_namespaces": [
 		{
-			// SOW uploads. Replace with the id printed by `npx wrangler kv namespace create FILES`
+			// SOW uploads
 			"binding": "FILES",
-			"id": "00000000000000000000000000000000"
+			"id": "ae594962f86942e7bd56726e9b942cab"
 		}
 	],
 	"vars": {
@@ -54,6 +53,6 @@
 		"EMAIL_FROM": "",
 		// The address people email their week to, routed to this worker by Cloudflare Email Routing
 		// (docs/deploy.md), e.g. "week@your-domain.org". Leave empty to hide it.
-		"WEEK_EMAIL": ""
+		"WEEK_EMAIL": "week@hacktownuo.com"
 	}
 }
