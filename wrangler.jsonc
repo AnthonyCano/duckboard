@@ -42,7 +42,7 @@
 	"vars": {
 		// From Cloudflare Zero Trust: your team name (<team>.cloudflareaccess.com) and the app's AUD tag.
 		// The app refuses every request until both are set.
-		"ACCESS_TEAM": "proud-pine-f8da",
+		"ACCESS_TEAM": "duckboard",
 		"ACCESS_AUD": "9c2e758fd9600699cb0730fb49e1f6910e070b8e63ed13b30be2a9fa1724db39",
 		// From your GitHub App's settings page (docs/deploy.md). Leave empty to hide GitHub features.
 		// GITHUB_CLIENT_SECRET and GITHUB_WEBHOOK_SECRET are secrets: `npx wrangler secret put <NAME>`.
