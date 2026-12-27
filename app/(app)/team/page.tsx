@@ -21,7 +21,7 @@ export default async function MyTeam() {
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-4 py-7 md:px-12">
-      <h1 className="text-2xl leading-10 font-bold text-balance">My team</h1>
+      <h1 className="text-2xl leading-10 font-bold text-balance">Team</h1>
       {projects.length === 0 && <p className="text-muted">You’re not on a team right now</p>}
       {projects.map((p) => <Team key={p.id} project={p} />)}
     </div>

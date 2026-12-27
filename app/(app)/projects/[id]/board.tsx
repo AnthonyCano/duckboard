@@ -38,10 +38,10 @@ function WhoFilter({ who, setWho, members, me }: { who: Who; setWho: (w: Who) =>
   const mine = members.find((m) => m.id === me);
   const others = members.filter((m) => m.id !== me);
   const nameOf = (id: number) => members.find((m) => m.id === id)?.name ?? "Someone";
-  const label = who === "all" ? "Everyone’s cards" : who === "none" ? "Unassigned cards" : who === me ? "My cards" : `${nameOf(who)}’s cards`;
+  const label = who === "all" ? "Everyone’s cards" : who === "none" ? "Unassigned cards" : who === me ? "Your cards" : `${nameOf(who)}’s cards`;
   const options: { value: Who; label: string; person?: Person }[] = [
     { value: "all", label: "Everyone’s cards" },
-    ...(mine ? [{ value: me, label: "My cards", person: mine }] : []),
+    ...(mine ? [{ value: me, label: "Your cards", person: mine }] : []),
     ...others.map((m) => ({ value: m.id, label: m.name ?? m.email, person: m })),
     { value: "none", label: "Unassigned cards" },
   ];

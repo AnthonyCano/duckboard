@@ -1,6 +1,6 @@
 "use server";
 
-// Ways into "My week": typed text, a recording, a photo of notes. Anything that needs
+// Ways into the Week page: typed text, a recording, a photo of notes. Anything that needs
 // splitting comes back as drafts for the person to check, then saveDrafts stores them.
 // These are public POST endpoints, so every argument is checked here.
 
